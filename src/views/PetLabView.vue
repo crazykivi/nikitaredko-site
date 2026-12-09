@@ -31,8 +31,8 @@ function limits() {
 function frame(now: number) {
   const dt = previous ? Math.min((now - previous) / 1000, .032) : 0
   previous = now
-  if (body.active.value) body.step(dt, limits(), now)
-  else if (mode.value === 'landing' && body.squash.value === 0) mode.value = 'idle'
+  body.step(dt, limits(), now)
+  if (!body.active.value && mode.value === 'landing' && body.squash.value === 0) mode.value = 'idle'
   raf = requestAnimationFrame(frame)
 }
 function selectMode(value: PetMode) { body.stop(); mode.value = value }
