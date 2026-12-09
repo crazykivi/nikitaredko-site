@@ -34,7 +34,7 @@ const classes = [
   { id: 'guardian', name: 'Страж', icon: 'Щ', detail: 'Держит позицию и наносит тяжёлые удары' },
   { id: 'mage', name: 'Маг', icon: '✧', detail: 'Держит дистанцию и стреляет заклинаниями' },
   { id: 'rogue', name: 'Разбойник', icon: '↗', detail: 'Прыгает к цели и наносит быстрые удары' },
-  { id: 'bandit', name: 'Бандит', icon: '✦', detail: 'Вызывает двух двух котят из своей банды' }
+  { id: 'bandit', name: 'Бандит', icon: '✦', detail: 'Главарь банды с двумя мелкими сообщниками' }
 ] as const
 const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды, а с 4 уровня — короткая заморозка цели.' }] as const
 const furColors: { id: PetFurColor; name: string; color: string }[] = [{ id: 'cream', name: 'Кремовый', color: '#e8cba6' }, { id: 'ginger', name: 'Рыжий', color: '#df9254' }, { id: 'gray', name: 'Серый', color: '#9baab4' }, { id: 'black', name: 'Тёмный', color: '#555663' }, { id: 'lavender', name: 'Лавандовый', color: '#c4a9df' }, { id: 'mint', name: 'Мятный', color: '#91bca1' }]
@@ -455,7 +455,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="petStats.class === 'bandit' && !drag && !body.active.value">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-bandit-pal" :class="['is-' + banditStunt, 'pal-' + index, { 'is-spinning': helper.mode === 'attack' }]" :style="{ left: helper.x + 'px', top: helper.y + 'px', rotate: helperSpin[index] + 'deg' }">
-          <PetSprite :mode="helper.mode" pet-class="bandit" :level="petStats.level" />
+          <PetSprite :mode="helper.mode" :facing-right="facingRight" pet-class="bandit" :level="petStats.level" />
         </div>
       </template>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
