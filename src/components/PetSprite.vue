@@ -12,7 +12,7 @@ const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; s
   petClass: 'guardian', magePath: 'fire', level: 1
 })
 const uid = `pet-${useId().replace(/:/g, '')}`
-const fur = computed(() => ({ guardian: ['#c9cbd0', '#8e969f', '#555f6a'], mage: ['#d9c8ee', '#9d83c4', '#65517f'], rogue: ['#d7b08c', '#a87555', '#684936'], engineer: ['#c5c6a2', '#8e9a6b', '#586345'] })[props.petClass])
+const fur = computed(() => ({ guardian: ['#e1e7eb', '#9baab4', '#596b78'], mage: ['#fff0d8', '#d2c0ed', '#8b72b5'], rogue: ['#b8b8b4', '#64656b', '#34363d'], engineer: ['#ffd09a', '#d88b52', '#925333'] })[props.petClass])
 const style = computed<CSSProperties>(() => ({
   transform: 'scaleX(var(--pet-direction, 1))',
   '--pet-speed': String(Math.max(.35, Math.min(2.5, props.speed)))
@@ -58,9 +58,8 @@ const style = computed<CSSProperties>(() => ({
         <ellipse cx="55" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/><ellipse cx="108" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/>
       </g>
       <g v-if="petClass === 'guardian'" class="class-gear class-gear--guardian">
-        <path d="M43 40Q44 13 80 10Q116 13 117 40L108 47H52Z" fill="#667784" stroke="#394a55" stroke-width="3"/>
-        <path d="M42 38Q80 32 118 38L116 47Q80 53 44 47Z" fill="#b9c8ce" stroke="#526571" stroke-width="2"/>
-        <path d="M80 13V43" stroke="#e4d7ae" stroke-width="3"/>
+        <path d="M67 17 80 9 93 17 90 29H70Z" fill="#d7e2e8" stroke="#596b78" stroke-width="2.5"/>
+        <path d="M80 13V27" stroke="#718a98" stroke-width="3"/>
         <path d="M101 82 121 76 139 84V101Q135 117 120 126Q105 117 101 101Z" fill="#7893a1" stroke="#3e5968" stroke-width="3"/>
         <path d="M120 83V117M106 96H134" stroke="#e2edf0" stroke-width="3"/>
       </g>
@@ -73,14 +72,13 @@ const style = computed<CSSProperties>(() => ({
         <circle cx="134" cy="59" r="4" fill="#fff" opacity=".9"/>
       </g>
       <g v-else-if="petClass === 'rogue'" class="class-gear class-gear--rogue">
-        <path d="M49 37Q54 18 80 16Q106 18 111 37L104 44H56Z" fill="#51443d" stroke="#302820" stroke-width="3"/>
-        <path d="M48 38 112 38" stroke="#b48b60" stroke-width="5" stroke-linecap="round"/>
+        <path d="M62 20 80 12 98 20" fill="none" stroke="#d7b18b" stroke-width="4" stroke-linecap="round"/>
         <path d="m108 104 29-34 5 5-27 35Z" fill="#d8e1e3" stroke="#657984" stroke-width="2"/>
         <path d="m115 113 10 8" stroke="#9c6945" stroke-width="5" stroke-linecap="round"/>
       </g>
       <g v-else class="class-gear class-gear--engineer">
-        <path d="M50 40Q53 19 80 17Q107 19 110 40L104 46H56Z" fill="#6d7950" stroke="#455034" stroke-width="3"/>
-        <path d="M49 39H111" stroke="#d4d7b5" stroke-width="5"/>
+        <path d="M72 18h16v10H72Z" fill="#e7e5c4" stroke="#586345" stroke-width="2"/>
+        <circle cx="80" cy="23" r="3" fill="#7d915d"/>
         <rect x="28" y="77" width="25" height="27" rx="7" fill="#7f8e62" stroke="#4e6042" stroke-width="3"/>
         <path d="M34 84h13m-13 7h13" stroke="#d5d9b8" stroke-width="2"/>
         <path d="M112 111 128 94" stroke="#9babb0" stroke-width="5" stroke-linecap="round"/>
