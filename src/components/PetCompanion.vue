@@ -54,7 +54,7 @@ const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные �
 const furColors: { id: PetFurColor; name: string; color: string }[] = [{ id: 'cream', name: 'Кремовый', color: '#e8cba6' }, { id: 'ginger', name: 'Рыжий', color: '#df9254' }, { id: 'gray', name: 'Серый', color: '#9baab4' }, { id: 'black', name: 'Тёмный', color: '#555663' }, { id: 'lavender', name: 'Лавандовый', color: '#c4a9df' }, { id: 'mint', name: 'Мятный', color: '#91bca1' }]
 const outfits: { id: PetOutfit; name: string }[] = [{ id: 'none', name: 'Без одежды' }, { id: 'scarf', name: 'Шарф' }, { id: 'cape', name: 'Плащ' }, { id: 'crown', name: 'Корона' }, { id: 'flower', name: 'Цветок' }]
 type EnemyKind = 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'
-const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number; frozen: boolean; lifted: boolean } | null>(null)
+const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number; frozen: boolean; lifted: boolean; psiTargetX: number; psiNextMoveAt: number } | null>(null)
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 22 }, { kind: 'leak', hp: 30 }, { kind: 'glitch', hp: 38 }, { kind: 'crawler', hp: 34 }, { kind: 'buffer', hp: 48 }]
 const spellShot = ref<{ x: number; y: number; dx: number; dy: number; element: MagePath } | null>(null)
 const fireUltimate = ref(false)
@@ -337,7 +337,7 @@ function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
     const scaledHp = next.hp + Math.max(0, petStats.level - 1) * 11 + Math.floor(petStats.level * petStats.level * .7)
-    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false, lifted: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; banditStuntIndex = 0; banditStunt.value = banditStunts[0]; banditStuntStartedAt = performance.now(); nextBanditStuntAt = banditStuntStartedAt + 900
+    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false, lifted: false, psiTargetX: targetX, psiNextMoveAt: performance.now() + 700 }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; banditStuntIndex = 0; banditStunt.value = banditStunts[0]; banditStuntStartedAt = performance.now(); nextBanditStuntAt = banditStuntStartedAt + 900
     say('!')
   }, delay)
 }
@@ -419,30 +419,44 @@ function updateBattle(dt: number, now: number) {
       projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 1350)
     }
   } else if (archetype === 'psionic') {
-    facingRight.value = direction > 0
+    // The enemy panics and sprints across the arena instead of standing in front of the pet.
+    if (!current.lifted && now >= current.psiNextMoveAt) {
+      const edge = Math.max(12, window.innerWidth - 104)
+      current.psiTargetX = clamp(24 + Math.random() * Math.max(1, edge - 24), 12, edge)
+      current.psiNextMoveAt = now + 520 + Math.random() * 680
+    }
+    if (!current.lifted) {
+      const runDirection = current.psiTargetX >= current.x ? 1 : -1
+      current.direction = runDirection
+      current.x += runDirection * (245 + Math.random() * 0) * dt
+      if ((runDirection > 0 && current.x >= current.psiTargetX) || (runDirection < 0 && current.x <= current.psiTargetX)) current.x = current.psiTargetX
+    }
+    const movingDistance = current.x + 44 - (position.value.x + size / 2)
+    const chaseDirection = movingDistance > 0 ? 1 : -1
+    facingRight.value = chaseDirection > 0
     if (!psiFlight.value) position.value.y = ground()
-    const preferredRange = 175
-    if (Math.abs(distance) > preferredRange + 45 && !psiFlight.value) {
-      position.value.x = clamp(position.value.x + direction * 105 * dt, 8, bounds().right)
-      mode.value = 'walk'
-    } else if (Math.abs(distance) < preferredRange - 55 && !psiFlight.value) {
-      position.value.x = clamp(position.value.x - direction * 85 * dt, 8, bounds().right)
+    const chaseGap = Math.abs(movingDistance)
+    if (!psiFlight.value && chaseGap > 118) {
+      position.value.x = clamp(position.value.x + chaseDirection * 235 * dt, 8, bounds().right)
+      mode.value = 'zoomies'
+    } else if (!psiFlight.value && chaseGap < 72) {
+      position.value.x = clamp(position.value.x - chaseDirection * 125 * dt, 8, bounds().right)
       mode.value = 'walk'
     } else if (now >= current.nextAttackAt && !current.lifted && !psiFlight.value) {
       mode.value = 'cast'
       modeUntil = now + 900
       psiShield.value = true
       const ultimate = petStats.level >= 8 && now >= nextPsiUltimateAt
-      current.nextAttackAt = now + (ultimate ? 4300 : 3200)
+      current.nextAttackAt = now + (ultimate ? 5200 : 3900)
       if (ultimate) {
         psiUltimate.value = true
         say('АБСОЛЮТНЫЙ ХАОС!')
         nextPsiUltimateAt = now + 12000
-        psiChaosAttack(current, direction, true)
+        psiChaosAttack(current, chaseDirection, true)
         psiTimeout(() => { psiUltimate.value = false; psiShield.value = false }, 1850)
       } else {
-        say('СЕЙЧАС КАК ДАМ!')
-        psiChaosAttack(current, direction, false)
+        say('СТОЙ, КУДА ПОБЕЖАЛ?!')
+        psiChaosAttack(current, chaseDirection, false)
         psiTimeout(() => { psiShield.value = false }, 1150)
       }
     }
@@ -485,7 +499,7 @@ function updateBattle(dt: number, now: number) {
     }
   }
   if (now > modeUntil && (mode.value === 'attack' || mode.value === 'cast')) mode.value = archetype === 'guardian' ? 'defend' : 'idle'
-  if (position.value.y !== ground()) position.value.y = ground()
+  if (position.value.y !== ground() && !(archetype === 'psionic' && psiFlight.value)) position.value.y = ground()
 }
 function startCompanion() {
   nextFireUltimateAt = performance.now() + 4200
