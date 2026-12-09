@@ -97,7 +97,7 @@ export function feedPet() {
   if (now - petStats.lastFedAt < 20_000) return { ok: false, message: 'Пока хватит.' }
   petStats.hunger = clamp(petStats.hunger + 28)
   petStats.mood = clamp(petStats.mood + 7)
-  petStats.energy = clamp(petStats.energy + 3)
+  petStats.energy = clamp(petStats.energy + 25)
   petStats.lastFedAt = now
   reward(10)
   return { ok: true, message: 'Спасибо.' }
