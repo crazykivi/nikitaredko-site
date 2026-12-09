@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type CSSProperties } from 'vue'
 
-export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack'
+export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
 export type PetLook = { hat: 'none' | 'beanie' | 'wizard' | 'helmet'; weapon: 'none' | 'sword' | 'staff' | 'wrench'; tint: 'orange' | 'cream' | 'mint' | 'violet' }
 
@@ -72,6 +72,10 @@ const style = computed<CSSProperties>(() => ({
         <path d="M42 37Q80 31 118 37L116 46Q80 51 44 46Z" fill="#dce3e4" stroke="#596a73" stroke-width="2"/>
         <path d="M80 7V0" stroke="#596a73" stroke-width="4" stroke-linecap="round"/>
       </g>
+      <g v-if="mode === 'defend'" class="cat-shield">
+        <path d="M22 76 43 68 64 76V94Q61 111 43 121Q25 111 22 94Z" fill="#8fa9b7" stroke="#526b79" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M43 75V113M28 87H58" stroke="#e1edf0" stroke-width="3" stroke-linecap="round"/>
+      </g>
       <g v-if="look.weapon !== 'none'" class="cat-held-weapon" :class="`cat-held-weapon--${look.weapon}`">
         <g v-if="look.weapon === 'sword'" stroke-linejoin="round">
           <path d="M111 111 139 71 145 77 119 117Z" fill="#dce7eb" stroke="#718493" stroke-width="2"/><path d="m114 116 13 9-5 6-13-9Z" fill="#a87549" stroke="#79533a" stroke-width="2"/><path d="m108 111 15 11" stroke="#e4c28b" stroke-width="4" stroke-linecap="round"/>
@@ -129,6 +133,8 @@ const style = computed<CSSProperties>(() => ({
 .pet-art--dizzy .cat-eyes{animation:none}
 .pet-art--happy .cat-head{animation:cat-happy calc(.45s / var(--speed)) ease-in-out 3}
 .pet-art--attack .cat-head{animation:cat-happy calc(.22s / var(--speed)) ease-in-out 2}
+.pet-art--defend .cat-body{animation:sit-breathe calc(1.2s / var(--speed)) ease-in-out infinite}
+.pet-art--defend .cat-shield{transform-origin:43px 96px;animation:shield-guard .8s ease-in-out infinite alternate}
 .pet-art--attack .leg-front-right{animation:play-paw calc(.35s / var(--speed)) ease-in-out 2}
 .pet-art--happy .pet-sparkles{opacity:1;animation:sparkle calc(1.2s / var(--speed)) ease-in-out infinite}
 .pet-art--landing .cat-body{animation:land-squash .28s ease-out}
@@ -158,6 +164,7 @@ const style = computed<CSSProperties>(() => ({
 @keyframes dizzy-head{to{transform:rotate(7deg)}}
 @keyframes stars-orbit{to{transform:rotate(360deg)}}
 @keyframes cat-happy{50%{transform:rotate(-8deg) translateY(-4px)}}
+@keyframes shield-guard{to{transform:translateY(-3px) rotate(-4deg)}}
 @keyframes weapon-strike{0%,100%{transform:rotate(0)}45%{transform:rotate(-28deg) translate(-3px,-5px)}}
 @keyframes sparkle{0%,100%{transform:scale(.6);opacity:0}40%,70%{transform:scale(1);opacity:1}}
 @keyframes land-squash{0%{transform:scale(1.18,.78)}65%{transform:scale(.92,1.08)}100%{transform:scale(1)}}
