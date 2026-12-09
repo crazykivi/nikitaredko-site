@@ -103,7 +103,7 @@ function endCombatTrial(success: boolean) {
     if (current) {
       current.phase = 'defeated'
       clearTimeout(combatTimer)
-      combatTimer = setTimeout(() => { enemy.value = null; resetCombatMotion(); scheduleEncounter(32000 + Math.random() * 18000) }, 1600)
+      combatTimer = setTimeout(() => { enemy.value = null; resetCombatMotion(); scheduleEncounter(75000 + Math.random() * 45000) }, 1600)
     }
   }
 }
@@ -450,11 +450,11 @@ function chooseClass(value: PetClass) {
 function chooseMagePath(value: MagePath) { if (petStats.level < 2) return; setMagePath(value); say(value === 'fire' ? 'Путь огня.' : 'Путь воды.') }
 function chooseFurColor(value: PetFurColor) { setPetAppearance({ furColor: value }) }
 function chooseOutfit(value: PetOutfit) { setPetAppearance({ outfit: value }) }
-function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
+function scheduleEncounter(delay = 90000 + Math.random() * 60000) {
   clearTimeout(encounterTimer)
   if (!petStats.enabled) return
   encounterTimer = setTimeout(() => {
-    if (!petStats.enabled || document.hidden) { scheduleEncounter(15000); return }
+    if (!petStats.enabled || document.hidden) return
     const next = enemies[Math.floor(Math.random() * enemies.length)]
     const fromRight = Math.random() > .5
     const direction = fromRight ? -1 : 1
@@ -505,7 +505,7 @@ function finishEnemy(current: NonNullable<typeof enemy.value>) {
     enemy.value = null
     resetCombatMotion()
     mode.value = body.active.value ? 'thrown' : 'idle'
-    scheduleEncounter(24000 + Math.random() * 30000)
+    scheduleEncounter(75000 + Math.random() * 45000)
   }, 720)
 }
 function damageEnemy(current: NonNullable<typeof enemy.value>, amount: number) {
@@ -691,7 +691,12 @@ watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompan
 onMounted(() => {
   window.addEventListener('keydown', onCombatTrialKeydown)
   window.addEventListener('resize', resize)
-  visibilityHandler = () => { lastFrame = 0; lastTick = Date.now() }
+  visibilityHandler = () => {
+    lastFrame = 0
+    lastTick = Date.now()
+    if (document.hidden) clearTimeout(encounterTimer)
+    else if (petStats.enabled && !enemy.value) scheduleEncounter()
+  }
   document.addEventListener('visibilitychange', visibilityHandler)
   if (petStats.enabled) startCompanion()
 })
