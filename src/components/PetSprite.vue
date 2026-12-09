@@ -3,7 +3,7 @@ import { computed, useId, type CSSProperties } from 'vue'
 
 export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast' | 'exhausted'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
-export type PetClassLook = 'guardian' | 'mage' | 'rogue' | 'engineer'
+export type PetClassLook = 'guardian' | 'mage' | 'rogue' | 'bandit'
 export type PetFurColor = 'cream' | 'ginger' | 'gray' | 'black' | 'lavender' | 'mint'
 export type PetOutfit = 'none' | 'scarf' | 'cape' | 'crown' | 'flower'
 
@@ -84,13 +84,12 @@ const style = computed<CSSProperties>(() => ({
         <path d="m108 104 29-34 5 5-27 35Z" fill="#d8e1e3" stroke="#657984" stroke-width="2"/>
         <path d="m115 113 10 8" stroke="#9c6945" stroke-width="5" stroke-linecap="round"/>
       </g>
-      <g v-else class="class-gear class-gear--engineer">
-        <path d="M72 18h16v10H72Z" fill="#e7e5c4" stroke="#586345" stroke-width="2"/>
-        <circle cx="80" cy="23" r="3" fill="#7d915d"/>
-        <rect x="28" y="77" width="25" height="27" rx="7" fill="#7f8e62" stroke="#4e6042" stroke-width="3"/>
-        <path d="M34 84h13m-13 7h13" stroke="#d5d9b8" stroke-width="2"/>
-        <path d="M112 111 128 94" stroke="#9babb0" stroke-width="5" stroke-linecap="round"/>
-        <path d="m125 90 8-7 8 8-8 8Z" fill="#c7d2d4" stroke="#647982" stroke-width="2"/>
+      <g v-else class="class-gear class-gear--bandit">
+        <path d="M46 76Q80 66 114 76L109 105Q80 119 51 105Z" fill="#59404a" stroke="#30252d" stroke-width="3"/>
+        <path d="M52 82Q80 91 108 82M57 101 64 109M103 101 96 109" fill="none" stroke="#b77b64" stroke-width="3" stroke-linecap="round"/>
+        <path d="M47 36Q80 45 113 36L110 45Q80 55 50 45Z" fill="#9e3f4e" stroke="#612b39" stroke-width="2.5"/>
+        <path d="M108 40 122 48 112 53" fill="#9e3f4e" stroke="#612b39" stroke-width="2.5" stroke-linejoin="round"/>
+        <path d="M62 112 57 122M98 112 103 122" stroke="#9e3f4e" stroke-width="5" stroke-linecap="round"/>
       </g>
       <g class="pet-sparkles" fill="#f3bd61"><path d="m23 31 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/><path d="m135 61 1.5 4.5L141 67l-4.5 1.5L135 73l-1.5-4.5L129 67l4.5-1.5Z"/></g>
       <g class="pet-stars" fill="#f3bd61"><path d="m29 23 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z"/><path d="m131 25 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/></g>
