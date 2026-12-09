@@ -26,7 +26,7 @@ const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targe
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }, { kind: 'crawler', hp: 4 }, { kind: 'buffer', hp: 9 }]
 const spellShot = ref<{ x: number; y: number; dx: number; dy: number; element: MagePath } | null>(null)
 const fireUltimate = ref(false)
-const helpers = ref([{ x: 0, y: 0 }, { x: 0, y: 0 }])
+const helpers = ref([{ x: 0, y: 0, mode: 'zoomies' as PetMode }, { x: 0, y: 0, mode: 'zoomies' as PetMode }])
 let projectileTimer: ReturnType<typeof setTimeout> | undefined
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
 let combatTimer: ReturnType<typeof setTimeout> | undefined
@@ -138,7 +138,7 @@ function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
     const targetX = fromRight
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
-    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22 }, { x: position.value.x + 55, y: ground() + 22 }]
+    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]
     say('!')
   }, delay)
 }
@@ -227,7 +227,7 @@ function updateBattle(dt: number, now: number) {
   } else if (archetype === 'engineer') {
     facingRight.value = direction > 0
     const targets = [current.x - 26, current.x + 54]
-    helpers.value = helpers.value.map((helper, index) => { const dx = clamp(targets[index], 8, bounds().right) - helper.x; return { x: helper.x + Math.sign(dx) * Math.min(Math.abs(dx), 250 * dt), y: ground() + 22 } })
+    helpers.value = helpers.value.map((helper, index) => { const dx = clamp(targets[index], 8, bounds().right) - helper.x; return { x: helper.x + Math.sign(dx) * Math.min(Math.abs(dx), 250 * dt), y: ground() + 22, mode: Math.abs(dx) < 52 ? 'attack' as PetMode : 'zoomies' as PetMode } })
     if (Math.abs(distance) > 250) { position.value.x = clamp(position.value.x + direction * 75 * dt, 8, bounds().right); mode.value = 'walk' }
     else if (now >= current.nextAttackAt) { mode.value = 'idle'; damageEnemy(current, 2 + Math.floor((petStats.level - 1) / 5)); current.nextAttackAt = now + Math.max(650, 1050 - petStats.level * 35) }
   } else {
@@ -273,7 +273,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate"><span>ULTIMATE</span><i /></div>
       <template v-if="enemy && petStats.class === 'engineer'">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
-          <PetSprite mode="zoomies" pet-class="engineer" :level="petStats.level" />
+          <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
         </div>
       </template>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
