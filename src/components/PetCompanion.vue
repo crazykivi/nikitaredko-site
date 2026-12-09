@@ -1,140 +1,138 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import PetSprite from './PetSprite.vue'
+import PetSprite, { type PetMode } from './PetSprite.vue'
+import { usePetBody } from '../composables/usePetBody'
 import { feedPet, petPet, petStats, tickPet, togglePet } from '../composables/usePet'
 
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
 const panelOpen = ref(false)
 const message = ref('')
-const mode = ref<'idle' | 'walk' | 'sleep' | 'happy'>('idle')
+const mode = ref<PetMode>('idle')
 const facingRight = ref(true)
 const position = ref({ x: 24, y: 0 })
+const body = usePetBody()
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
-let raf = 0
-let lastFrame = 0
-let modeUntil = 0
+const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
+const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
+let raf = 0, lastFrame = 0, modeUntil = 0
 let tickTimer: ReturnType<typeof setInterval> | undefined
 let messageTimer: ReturnType<typeof setTimeout> | undefined
 let lastTick = Date.now()
 let visibilityHandler: (() => void) | undefined
+let samples: { x: number; y: number; t: number }[] = []
 let drag: { pointerId: number; x: number; y: number; originX: number; originY: number; moved: boolean } | null = null
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v))
 const ground = () => Math.max(76, window.innerHeight - size - 10)
-const bounds = () => Math.max(8, window.innerWidth - size - 8)
-const transform = computed(() => `translate3d(${position.value.x}px, ${position.value.y}px, 0)`)
+const bounds = () => ({ left: 8, right: Math.max(8, window.innerWidth - size - 8), top: 72, floor: ground() })
 
-function say(text: string) {
-  message.value = text
-  clearTimeout(messageTimer)
-  messageTimer = setTimeout(() => { message.value = '' }, 2800)
-}
+function say(text: string) { message.value = text; clearTimeout(messageTimer); messageTimer = setTimeout(() => { message.value = '' }, 2600) }
 function chooseMode(now: number) {
   const roll = Math.random()
-  if (petStats.energy < 18) { mode.value = 'sleep'; modeUntil = now + 9000; return }
-  if (roll < .28) {
-    mode.value = 'walk'
-    facingRight.value = Math.random() > .5
-    modeUntil = now + 3200 + Math.random() * 2600
-  } else if (roll < .43) {
-    mode.value = 'sleep'
-    modeUntil = now + 4500 + Math.random() * 2500
-  } else {
-    mode.value = 'idle'
-    modeUntil = now + 3000 + Math.random() * 5000
-  }
+  if (petStats.energy < 16) { mode.value = 'sleep'; modeUntil = now + 9000; return }
+  if (roll < .24) { mode.value = 'walk'; facingRight.value = Math.random() > .5; modeUntil = now + 3000 + Math.random() * 2500 }
+  else if (roll < .36) { mode.value = 'zoomies'; facingRight.value = Math.random() > .5; modeUntil = now + 1600 + Math.random() * 1400 }
+  else if (roll < .48) { mode.value = 'sleep'; modeUntil = now + 4500 + Math.random() * 2500 }
+  else if (roll < .62) { mode.value = 'sit'; modeUntil = now + 3500 + Math.random() * 2500 }
+  else if (roll < .74) { mode.value = 'play'; modeUntil = now + 3500 + Math.random() * 2000 }
+  else { mode.value = 'idle'; modeUntil = now + 2500 + Math.random() * 4000 }
 }
 function frame(now: number) {
-  const dt = lastFrame ? Math.min((now - lastFrame) / 1000, .04) : 0
+  const dt = lastFrame ? Math.min((now - lastFrame) / 1000, .032) : 0
   lastFrame = now
-  if (!document.hidden && !drag && !reducedMotion) {
-    if (now > modeUntil) chooseMode(now)
-    if (mode.value === 'walk') {
-      const direction = facingRight.value ? 1 : -1
-      const next = position.value.x + direction * 34 * dt
-      if (next < 8 || next > bounds()) facingRight.value = !facingRight.value
-      position.value.x = clamp(next, 8, bounds())
+  if (!document.hidden && !reducedMotion && !drag) {
+    if (body.active.value) {
+      body.step(dt, bounds(), now)
+      position.value = { x: body.position.x, y: body.position.y }
+      if (Math.abs(body.velocity.x) > 55) facingRight.value = body.velocity.x > 0
+      if (!body.active.value && mode.value === 'thrown') { mode.value = 'landing'; modeUntil = now + 420 }
+    } else {
+      if (now > modeUntil) chooseMode(now)
+      if (mode.value === 'walk' || mode.value === 'zoomies') {
+        const direction = facingRight.value ? 1 : -1
+        const speed = mode.value === 'zoomies' ? 210 : 62
+        const next = position.value.x + direction * speed * dt
+        if (next < 8 || next > bounds().right) facingRight.value = !facingRight.value
+        position.value.x = clamp(next, 8, bounds().right)
+      }
+      position.value.y += (ground() - position.value.y) * Math.min(1, dt * 5)
     }
-    position.value.y += (ground() - position.value.y) * Math.min(1, dt * 5)
+    if (mode.value === 'landing' && now > modeUntil) mode.value = 'idle'
   }
   raf = requestAnimationFrame(frame)
 }
-function resize() { position.value = { x: clamp(position.value.x, 8, bounds()), y: ground() } }
+function resize() { if (!body.active.value && !drag) { position.value = { x: clamp(position.value.x, 8, bounds().right), y: ground() }; body.setPosition(position.value.x, position.value.y) } }
 function onPointerDown(event: PointerEvent) {
-  if (!pet.value || event.button !== 0) return
+  if (!pet.value || event.button !== 0 || (event.target as HTMLElement).closest('.pet-companion__panel')) return
+  if (body.active.value) body.stop()
   drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, originX: position.value.x, originY: position.value.y, moved: false }
+  samples = [{ x: event.clientX, y: event.clientY, t: performance.now() }]
+  mode.value = 'scruff'
   pet.value.setPointerCapture(event.pointerId)
 }
 function onPointerMove(event: PointerEvent) {
   if (!drag || drag.pointerId !== event.pointerId) return
-  const dx = event.clientX - drag.x
-  const dy = event.clientY - drag.y
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y
   if (Math.abs(dx) + Math.abs(dy) > 5) drag.moved = true
-  if (drag.moved) position.value = { x: clamp(drag.originX + dx, 8, bounds()), y: clamp(drag.originY + dy, 76, ground()) }
+  if (drag.moved) {
+    position.value = { x: clamp(drag.originX + dx, 8, bounds().right), y: clamp(drag.originY + dy, 72, bounds().floor) }
+    samples.push({ x: event.clientX, y: event.clientY, t: performance.now() })
+    if (samples.length > 9) samples.shift()
+  }
 }
 function onPointerUp(event: PointerEvent) {
   if (!drag || drag.pointerId !== event.pointerId) return
   const moved = drag.moved
   drag = null
   if (pet.value?.hasPointerCapture(event.pointerId)) pet.value.releasePointerCapture(event.pointerId)
-  if (moved) { mode.value = 'happy'; say('Ха! Поймал меня 😸'); modeUntil = performance.now() + 1800 }
-  else panelOpen.value = !panelOpen.value
+  if (!moved) { mode.value = 'idle'; panelOpen.value = !panelOpen.value; return }
+  const last = samples[samples.length - 1], first = samples.find(s => last.t - s.t <= 140) ?? samples[0]
+  const elapsed = Math.max(16, last.t - first.t)
+  const vx = (last.x - first.x) / elapsed * 1000, vy = (last.y - first.y) / elapsed * 1000
+  if (Math.hypot(vx, vy) > 170 || position.value.y < ground() - 12) {
+    body.setPosition(position.value.x, position.value.y)
+    body.setCallbacks({
+      impact: strength => { mode.value = strength > 420 ? 'dizzy' : 'thrown'; modeUntil = performance.now() + 1800; say(strength > 620 ? 'Бум! Звёздочки...' : 'Ой! Отскок!') },
+      land: () => { if (mode.value !== 'dizzy') mode.value = 'landing'; modeUntil = performance.now() + 420 }
+    })
+    body.launch(vx, vy)
+    mode.value = 'thrown'
+    say('Вжух!')
+  } else { mode.value = 'happy'; modeUntil = performance.now() + 1500; say('Ха! Поймал меня 😸') }
 }
-function onPointerCancel() { drag = null }
-function interact(action: 'feed' | 'pet') {
-  const result = action === 'feed' ? feedPet() : petPet()
-  say(result.message)
-  if (result.ok) { mode.value = 'happy'; modeUntil = performance.now() + 2200 }
-}
+function onPointerCancel() { drag = null; mode.value = 'idle' }
+function interact(action: 'feed' | 'pet') { const result = action === 'feed' ? feedPet() : petPet(); say(result.message); if (result.ok) { mode.value = action === 'pet' ? 'happy' : 'sit'; modeUntil = performance.now() + 2200 } }
 function onHide() { panelOpen.value = false; togglePet() }
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value }
-}
+function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value } }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
-
 function startCompanion() {
-  position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds()), y: ground() }
-  modeUntil = performance.now() + 1600
-  if (!reducedMotion && !raf) raf = requestAnimationFrame(frame)
+  position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
+  body.setPosition(position.value.x, position.value.y)
+  modeUntil = performance.now() + 1200
+  if (!raf) raf = requestAnimationFrame(frame)
   if (!tickTimer) tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick); lastTick = now }, 60_000)
   lastTick = Date.now()
   say('Привет! Я Кодик. Кликни, чтобы пообщаться 🐾')
 }
-function stopCompanion() {
-  cancelAnimationFrame(raf)
-  raf = 0
-  clearInterval(tickTimer)
-  tickTimer = undefined
-  panelOpen.value = false
-}
-watch(() => petStats.enabled, (enabled) => {
-  if (enabled) startCompanion()
-  else stopCompanion()
-})
+function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; panelOpen.value = false }
+watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
   visibilityHandler = () => { lastFrame = 0; lastTick = Date.now() }
   document.addEventListener('visibilitychange', visibilityHandler)
   if (petStats.enabled) startCompanion()
 })
-onBeforeUnmount(() => {
-  stopCompanion()
-  clearTimeout(messageTimer)
-  window.removeEventListener('resize', resize)
-  if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler)
-})
+onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.removeEventListener('resize', resize); if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler) })
 </script>
 
 <template>
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
-      <button ref="pet" type="button" class="pet-companion__character" :style="{ transform }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
+      <button ref="pet" type="button" class="pet-companion__character" :style="{ transform }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
-        <PetSprite :mode="mode" :facing-right="facingRight" />
+        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" />
       </button>
-
       <Transition name="pet-panel">
         <section v-if="panelOpen" class="pet-companion__panel" aria-label="Панель питомца">
           <header class="pet-companion__panel-head">
@@ -149,10 +147,7 @@ onBeforeUnmount(() => {
             <div class="pet-companion__stat"><div><span>Сытость</span><b>{{ Math.round(petStats.hunger) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.hunger)" class="is-hunger" /></div></div>
             <div class="pet-companion__stat"><div><span>Энергия</span><b>{{ Math.round(petStats.energy) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.energy)" class="is-energy" /></div></div>
           </div>
-          <div class="pet-companion__actions">
-            <button type="button" @click="interact('pet')"><span>♡</span> Погладить</button>
-            <button type="button" @click="interact('feed')"><span>✦</span> Покормить</button>
-          </div>
+          <div class="pet-companion__actions"><button type="button" @click="interact('pet')"><span>♡</span> Погладить</button><button type="button" @click="interact('feed')"><span>✦</span> Покормить</button></div>
           <footer class="pet-companion__footer"><span>{{ petStats.xp % 60 }}/60 XP до следующего уровня</span><button type="button" @click="onHide">Спрятать котика</button></footer>
         </section>
       </Transition>
