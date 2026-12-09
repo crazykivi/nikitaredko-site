@@ -204,7 +204,7 @@ function updateBattle(dt: number, now: number) {
       }, 360)
     }
     if (petStats.magePath === 'fire' && petStats.level >= 8 && now >= current.nextAttackAt + 700 && !fireUltimate.value) {
-      fireUltimate.value = true; mode.value = 'cast'; say('...'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
+      fireUltimate.value = true; mode.value = 'cast'; modeUntil = now + 2800; say('...'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
       projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, 12); fireUltimate.value = false; if (enemy.value === current) { mode.value = 'dizzy'; modeUntil = performance.now() + 2600 } }, 2800)
     }
   } else if (archetype === 'rogue') {
