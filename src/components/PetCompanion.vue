@@ -106,7 +106,7 @@ function updateEngineerHelpers(dt: number, now: number) {
   const offsets = [-34, 54]
   helperBodies.forEach((helperBody, index) => {
     if (helperBody.active.value) {
-      helperBody.step(dt, bounds(), now)
+      helperBody.step(dt, { ...bounds(), floor: ground() + 50, right: Math.max(8, window.innerWidth - 62) }, now)
       helpers.value[index] = { x: helperBody.position.x, y: helperBody.position.y, mode: 'thrown' }
       if (helperAttackPhase[index] === 'outbound' && enemy.value && enemy.value.phase !== 'defeated') {
         const direction = enemy.value.x + 44 > helperBody.position.x ? 1 : -1
