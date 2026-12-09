@@ -12,7 +12,6 @@ export interface PetStats {
   xp: number
   class: PetClass
   magePath: MagePath
-  skillPoints: number
   lastSeenAt: number
   lastFedAt: number
   lastPetAt: number
@@ -23,7 +22,7 @@ const XP_PER_LEVEL = 60
 const clamp = (value: number) => Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0))
 const defaults = (): PetStats => ({
   enabled: false, name: 'Кодик', mood: 78, energy: 82, hunger: 68,
-  level: 1, xp: 0, class: 'guardian', magePath: 'fire', skillPoints: 0,
+  level: 1, xp: 0, class: 'guardian', magePath: 'fire',
   lastSeenAt: Date.now(), lastFedAt: 0, lastPetAt: 0
 })
 
@@ -38,7 +37,6 @@ function load(): PetStats {
     const stats: PetStats = {
       ...base, ...value, xp,
       level: Math.floor(xp / XP_PER_LEVEL) + 1,
-      skillPoints: Math.max(0, Number(value.skillPoints) || Math.floor(xp / XP_PER_LEVEL)),
       magePath: value.magePath === 'water' ? 'water' : 'fire'
     }
     stats.mood = clamp(Number(stats.mood))
@@ -71,7 +69,6 @@ function reward(amount: number) {
   const previousLevel = petStats.level
   petStats.xp += amount
   petStats.level = Math.floor(petStats.xp / XP_PER_LEVEL) + 1
-  if (petStats.level > previousLevel) petStats.skillPoints += petStats.level - previousLevel
 }
 export function gainPetXp(amount: number) { reward(Math.max(0, amount)) }
 export function setPetClass(value: PetClass) { petStats.class = value }
