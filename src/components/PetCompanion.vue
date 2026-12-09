@@ -269,8 +269,10 @@ function updateBattle(dt: number, now: number) {
       if (now >= current.nextAttackAt) {
         mode.value = 'attack'
         modeUntil = now + 320
-        damageEnemy(current, Math.random() < .28 ? 8 + petStats.level * 2 : 4 + petStats.level)
-        current.nextAttackAt = now + 760
+        const flank = current.nextAttackAt % 2 < 1 ? -1 : 1
+        position.value.x = clamp(current.x + (flank < 0 ? 76 : -76), 8, bounds().right)
+        damageEnemy(current, Math.random() < .34 ? 10 + petStats.level * 2 : 5 + petStats.level)
+        current.nextAttackAt = now + 680
       }
     }
   } else if (archetype === 'engineer') {
@@ -291,14 +293,19 @@ function updateBattle(dt: number, now: number) {
       else if (engineerStunt.value === 'pileup') { damageEnemy(current, 3 + petStats.level); current.nextAttackAt = now + 700 }
     }
   } else {
-    // The guardian is deliberately a stationary front-line fighter.
+    // The guardian commits to an over-the-top shield-first shoulder charge.
     facingRight.value = direction > 0
     position.value.y = ground()
-    if (now >= current.nextAttackAt) {
+    if (Math.abs(distance) > 102) {
+      position.value.x = clamp(position.value.x + direction * 360 * dt, 8, bounds().right)
+      mode.value = 'zoomies'
+    } else if (now >= current.nextAttackAt) {
       mode.value = 'attack'
-      modeUntil = now + 420
-      damageEnemy(current, 8 + petStats.level * 2)
-      current.nextAttackAt = now + 1250
+      modeUntil = now + 520
+      position.value.x = clamp(position.value.x + direction * 16, 8, bounds().right)
+      current.x = clamp(current.x + direction * 34, -80, window.innerWidth - 8)
+      damageEnemy(current, 10 + petStats.level * 2)
+      current.nextAttackAt = now + 1450
     } else if (now > modeUntil) {
       mode.value = 'defend'
     }
