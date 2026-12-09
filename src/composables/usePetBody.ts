@@ -7,10 +7,10 @@ export interface PetPhysicsBounds {
   floor: number
 }
 
-const GRAVITY = 1550
-const AIR_DRAG = 0.18
-const WALL_RESTITUTION = 0.62
-const FLOOR_RESTITUTION = 0.48
+const GRAVITY = 1380
+const AIR_DRAG = 0.105
+const WALL_RESTITUTION = 0.76
+const FLOOR_RESTITUTION = 0.68
 const MAX_SPEED = 1750
 const REST_SPEED = 34
 
@@ -29,7 +29,7 @@ export function usePetBody() {
   const active = ref(false)
   const impact = ref(0)
 
-  let squashUntil = 0
+  let squashVelocity = 0
   let onImpact: ((strength: number) => void) | undefined
   let onLand: (() => void) | undefined
 
@@ -64,24 +64,30 @@ export function usePetBody() {
     velocity.x = 0
     velocity.y = 0
     rotation.value = 0
-    squash.value = 0
   }
 
-  function hit(strength: number, now: number) {
+  function hit(strength: number, _now: number) {
     impact.value = strength
-    squash.value = clamp(strength / 850, 0.12, 1)
-    squashUntil = now + 155
+    squashVelocity += clamp(strength / 190, 0.8, 7.5)
     onImpact?.(strength)
   }
 
-  function step(deltaSeconds: number, bounds: PetPhysicsBounds, now: number) {
-    if (!active.value) {
-      if (squash.value > 0 && now >= squashUntil) squash.value = 0
-      return
+  function stepSquash(dt: number) {
+    const stiffness = 118
+    const damping = 13.5
+    squashVelocity += (-squash.value * stiffness - squashVelocity * damping) * dt
+    squash.value = clamp(squash.value + squashVelocity * dt, -0.48, 1.35)
+    if (Math.abs(squash.value) < 0.003 && Math.abs(squashVelocity) < 0.025) {
+      squash.value = 0
+      squashVelocity = 0
     }
+  }
 
+  function step(deltaSeconds: number, bounds: PetPhysicsBounds, now: number) {
     const dt = Math.min(Math.max(deltaSeconds, 0), 0.032)
     if (dt === 0) return
+    stepSquash(dt)
+    if (!active.value) return
 
     velocity.y += GRAVITY * dt
     const drag = Math.max(0, 1 - AIR_DRAG * dt)
@@ -114,17 +120,16 @@ export function usePetBody() {
       position.y = bounds.floor
       const floorImpact = Math.abs(velocity.y)
       strongestImpact = Math.max(strongestImpact, floorImpact)
-      if (floorImpact > 105) {
+      if (floorImpact > 72) {
         velocity.y = -floorImpact * FLOOR_RESTITUTION
-        velocity.x *= 0.82
+        velocity.x *= 0.9
       } else {
         velocity.y = 0
-        velocity.x *= 0.78
+        velocity.x *= 0.86
       }
     }
 
-    if (strongestImpact > 125) hit(strongestImpact, now)
-    else if (now >= squashUntil) squash.value = 0
+    if (strongestImpact > 105) hit(strongestImpact, now)
 
     const speed = Math.hypot(velocity.x, velocity.y)
     if (speed > 65) {
