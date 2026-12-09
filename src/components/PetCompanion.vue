@@ -436,7 +436,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
@@ -452,7 +452,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
-      <template v-if="petStats.class === 'engineer'">
+      <template v-if="petStats.class === 'engineer' && !drag">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :class="['is-' + engineerStunt, 'pal-' + index]" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
         </div>
