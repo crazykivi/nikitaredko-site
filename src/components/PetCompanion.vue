@@ -193,7 +193,7 @@ function updateBattle(dt: number, now: number) {
       const endX = current.x + 44
       const endY = Math.max(72, ground() + 28)
       spellShot.value = { x: startX, y: startY, dx: endX - startX, dy: endY - startY }
-      mode.value = 'attack'
+      mode.value = 'cast'
       modeUntil = now + 420
       current.nextAttackAt = now + 1050
       clearTimeout(projectileTimer)
@@ -244,7 +244,7 @@ function updateBattle(dt: number, now: number) {
       mode.value = 'defend'
     }
   }
-  if (now > modeUntil && mode.value === 'attack') mode.value = 'idle'
+  if (now > modeUntil && (mode.value === 'attack' || mode.value === 'cast')) mode.value = archetype === 'guardian' ? 'defend' : 'idle'
   if (archetype !== 'rogue' && position.value.y !== ground()) position.value.y = ground()
 }
 function startCompanion() {
