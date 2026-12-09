@@ -29,6 +29,7 @@ let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
 const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
 const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
+const enemyTransform = computed(() => `translate3d(${Math.min(position.value.x + 82, Math.max(8, window.innerWidth - 70))}px,${Math.max(72, position.value.y + 20)}px,0)`)
 let raf = 0, lastFrame = 0, modeUntil = 0
 let tickTimer: ReturnType<typeof setInterval> | undefined
 let messageTimer: ReturnType<typeof setTimeout> | undefined
@@ -171,6 +172,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 <template>
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
+      <div v-if="enemy" class="pet-companion__enemy-sprite" :style="{ transform: enemyTransform }"><span>{{ enemy.icon }}</span><b>{{ enemy.name }}</b><i><span :style="bar(Math.max(0, enemy.hp) / enemy.maxHp * 100)" /></i></div>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :look="petStats.equipment" />
@@ -252,6 +254,11 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__class-grid button span{font-size:17px}
 .pet-companion__class-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12);color:var(--foreground)}
 .pet-companion__class-picker p{margin:6px 0 0;color:var(--muted);font-size:10px}
+.pet-companion__enemy-sprite{position:absolute;top:0;left:0;display:grid;justify-items:center;gap:3px;min-width:52px;padding:5px 7px;border:1px solid rgb(205 111 92/.35);border-radius:11px;background:var(--background);color:var(--foreground);box-shadow:0 5px 18px rgb(0 0 0/.12);pointer-events:none;will-change:transform}
+.pet-companion__enemy-sprite>span{font-size:24px;line-height:1.1}
+.pet-companion__enemy-sprite>b{font-size:8px;font-weight:650;white-space:nowrap}
+.pet-companion__enemy-sprite>i{width:100%;height:3px;border-radius:9px;background:var(--border);overflow:hidden}
+.pet-companion__enemy-sprite>i>span{display:block;height:100%;background:#d77d6e;transition:width .2s}
 .pet-companion__enemy{margin-top:14px;padding:10px;border:1px solid rgb(205 111 92/.3);border-radius:11px;background:rgb(205 111 92/.06)}
 .pet-companion__enemy>div:first-child{display:flex;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:10px}
 .pet-companion__enemy b{color:var(--muted);font-weight:600}
