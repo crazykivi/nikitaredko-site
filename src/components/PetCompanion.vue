@@ -21,7 +21,6 @@ const classes = [
   { id: 'engineer', name: 'Инженер', icon: '⚙', detail: 'Вызывает двух мини-котят-помощников' }
 ] as const
 const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды замедляют врагов, а с 4 уровня замораживают их.' }] as const
-const fireUltimateReady = computed(() => petStats.class === 'mage' && petStats.magePath === 'fire' && petStats.level >= 8)
 type EnemyKind = 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'
 const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number; frozen: boolean } | null>(null)
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }, { kind: 'crawler', hp: 4 }, { kind: 'buffer', hp: 9 }]
@@ -317,7 +316,6 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
               <div class="pet-companion__unlock"><b>Открыто:</b> {{ petStats.magePath === 'fire' ? (petStats.level >= 8 ? 'Большой взрыв — долгий каст, огромный урон и истощение' : 'Огненные снаряды') : (petStats.level >= 4 ? 'Ледяная магия — замедление и заморозка' : 'Водяные снаряды') }}</div>
             </template>
             <div v-else class="pet-companion__unlock"><b>{{ classes.find(item => item.id === petStats.class)?.name }}:</b> {{ petStats.class === 'guardian' ? 'Усиление брони и тяжёлых ответных ударов' : petStats.class === 'rogue' ? 'Более частые рывки и критические серии' : 'Два автономных мини-котёнка, скорость и сила атак растут с уровнем' }}</div>
-            <div class="pet-companion__skill-points">Очки развития: {{ petStats.skillPoints }} · способности усиливаются с уровнем</div>
           </div>
           <footer class="pet-companion__footer"><span>{{ petStats.xp % 60 }}/60 XP до следующего уровня</span><button type="button" @click="onHide">Спрятать котика</button></footer>
         </section>
@@ -331,8 +329,6 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion{position:fixed;inset:0;z-index:44;pointer-events:none;overflow:clip}
 .pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
-.pet-engineer-pals{position:absolute;left:0;top:0;z-index:2;display:flex;gap:46px;width:104px;height:58px;pointer-events:none}
-.pet-engineer-pals>div{width:42px;height:42px;filter:drop-shadow(0 3px 3px rgb(0 0 0/.15))}
 .pet-engineer-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18))}
 .pet-engineer-pal .pet-art{width:54px;height:54px}
 .pet-companion__path-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
@@ -340,7 +336,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__path-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12)}
 .pet-companion__path-grid button:disabled{opacity:.35;cursor:not-allowed}
 .pet-companion__progression{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
-.pet-companion__progression p,.pet-companion__unlock,.pet-companion__skill-points{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.pet-companion__progression p,.pet-companion__unlock{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
 .pet-companion__unlock{padding:9px;border-radius:9px;background:color-mix(in srgb,var(--foreground) 5%,transparent)}
 .pet-companion__skill-points{font-variant-numeric:tabular-nums}
 .pet-spell-shot.is-fire i{border-color:#ffe2a6;background:radial-gradient(circle,#fff8d8 0 12%,#ffb347 35%,#e94d27 75%);box-shadow:0 0 18px #ff692e}
@@ -392,7 +388,6 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__enemy>div:first-child{display:flex;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:10px}
 .pet-companion__enemy b{color:var(--muted);font-weight:600}
 .pet-companion__enemy .pet-companion__track i{background:#d77d6e}
-.pet-companion__wardrobe{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .pet-companion__gear-row{display:flex;align-items:center;gap:6px}
 .pet-companion__gear-row>span{width:55px;flex:none;color:var(--muted);font-size:10px}
 .pet-companion__gear-row button{display:grid;place-items:center;width:30px;height:28px;border:1px solid var(--border);border-radius:8px;background:transparent;font-size:14px;cursor:pointer}
