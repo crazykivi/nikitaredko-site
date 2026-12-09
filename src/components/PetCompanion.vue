@@ -8,6 +8,9 @@ import { feedPet, gainPetXp, petPet, petStats, setMagePath, setPetAppearance, se
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
 const panelOpen = ref(false)
+const panel = ref<HTMLElement | null>(null)
+const panelPosition = ref<{ left: number; top: number } | null>(null)
+let panelDrag: { x: number; y: number; left: number; top: number } | null = null
 const message = ref('')
 const mode = ref<PetMode>('idle')
 const facingRight = ref(true)
@@ -29,6 +32,7 @@ const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 22 }, { 
 const spellShot = ref<{ x: number; y: number; dx: number; dy: number; element: MagePath } | null>(null)
 const fireUltimate = ref(false)
 const fireExplosion = ref(false)
+const fireExplosionPosition = ref({ x: 0, y: 0 })
 const helpers = ref([{ x: 0, y: 0, mode: 'zoomies' as PetMode }, { x: 0, y: 0, mode: 'zoomies' as PetMode }])
 let projectileTimer: ReturnType<typeof setTimeout> | undefined
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
@@ -86,7 +90,9 @@ function frame(now: number) {
   }
   raf = requestAnimationFrame(frame)
 }
-function resize() { if (!body.active.value && !drag) { position.value = { x: clamp(position.value.x, 8, bounds().right), y: ground() }; body.setPosition(position.value.x, position.value.y) } }
+function resize() { if (!body.active.value && !drag) { position.value = { x: clamp(position.value.x, 8, bounds().right), y: ground() }; body.setPosition(position.value.x, position.value.y) }
+  if (panelPosition.value && panel.value) { const rect = panel.value.getBoundingClientRect(); panelPosition.value = { left: clamp(panelPosition.value.left, 0, Math.max(0, window.innerWidth - rect.width)), top: clamp(panelPosition.value.top, 0, Math.max(0, window.innerHeight - Math.min(rect.height, 120))) } }
+}
 function onPointerDown(event: PointerEvent) {
   if (!pet.value || event.button !== 0 || (event.target as HTMLElement).closest('.pet-companion__panel')) return
   if (body.active.value) body.stop()
@@ -127,6 +133,24 @@ function onPointerUp(event: PointerEvent) {
 function onPointerCancel() { drag = null; mode.value = 'idle' }
 function interact(action: 'feed' | 'pet') { const result = action === 'feed' ? feedPet() : petPet(); say(result.message); if (result.ok) { mode.value = action === 'pet' ? 'happy' : 'sit'; modeUntil = performance.now() + 2200 } }
 function onHide() { panelOpen.value = false; togglePet() }
+function panelPointerDown(event: PointerEvent) {
+  if ((event.target as HTMLElement).closest('button')) return
+  const rect = panel.value?.getBoundingClientRect()
+  if (!rect) return
+  panelDrag = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top }
+  window.addEventListener('pointermove', panelPointerMove)
+  window.addEventListener('pointerup', panelPointerUp, { once: true })
+}
+function panelPointerMove(event: PointerEvent) {
+  if (!panelDrag || !panel.value) return
+  const rect = panel.value.getBoundingClientRect()
+  panelPosition.value = {
+    left: clamp(panelDrag.left + event.clientX - panelDrag.x, 0, Math.max(0, window.innerWidth - rect.width)),
+    top: clamp(panelDrag.top + event.clientY - panelDrag.y, 0, Math.max(0, window.innerHeight - Math.min(rect.height, 120)))
+  }
+}
+function panelPointerUp() { panelDrag = null; window.removeEventListener('pointermove', panelPointerMove) }
+const panelStyle = computed(() => panelPosition.value ? { left: `${panelPosition.value.left}px`, top: `${panelPosition.value.top}px`, right: 'auto', bottom: 'auto' } : undefined)
 function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value } }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
 function chooseClass(value: PetClass) { setPetClass(value); say(classes.find(item => item.id === value)?.name ?? '') }
@@ -214,7 +238,7 @@ function updateBattle(dt: number, now: number) {
     }
     if (petStats.magePath === 'fire' && petStats.level >= 8 && now >= current.nextAttackAt + 700 && !fireUltimate.value) {
       fireUltimate.value = true; fireExplosion.value = false; mode.value = 'cast'; modeUntil = now + 1350; say('Сейчас будет жарко.'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
-      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 1350)
+      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosionPosition.value = { x: current.x + 44, y: ground() + 30 }; fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 1350)
     }
   } else if (archetype === 'rogue') {
     // A rogue makes a short leap-dash, then strikes at close range.
@@ -279,7 +303,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
-      <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" aria-hidden="true"><i /><i /><i /><span /></div>
+      <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="enemy && petStats.class === 'engineer'">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
@@ -290,8 +314,8 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" :fur-color="petStats.furColor" :outfit="petStats.outfit" />
       </button>
       <Transition name="pet-panel">
-        <section v-if="panelOpen" class="pet-companion__panel" aria-label="Панель питомца">
-          <header class="pet-companion__panel-head">
+        <section v-if="panelOpen" ref="panel" class="pet-companion__panel" :style="panelStyle" aria-label="Панель питомца">
+          <header class="pet-companion__panel-head" @pointerdown="panelPointerDown">
             <div class="pet-companion__avatar"><PetSprite mode="idle" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" :fur-color="petStats.furColor" :outfit="petStats.outfit" /></div>
             <div class="pet-companion__identity"><strong>{{ petStats.name }}</strong><span>Твой маленький компаньон</span></div>
             <span class="pet-companion__level">LVL {{ petStats.level }}</span>
@@ -359,10 +383,10 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-fire-ultimate{position:absolute;left:50%;top:20%;transform:translateX(-50%);z-index:5;display:grid;justify-items:center;gap:12px;color:#ffcf91;font:800 13px/1 Inter,system-ui,sans-serif;letter-spacing:.2em;text-shadow:0 2px 12px #f50;animation:ultimate-shake .12s linear infinite alternate}
 .pet-fire-ultimate i{width:118px;height:118px;border-radius:50%;background:radial-gradient(circle,#fff 0 5%,#fff8d8 9%,#ffbd50 22%,#ed5428 48%,#8d1d13 61%,transparent 73%);box-shadow:0 0 35px #f60,0 0 85px #e43;animation:fire-charge 1.35s cubic-bezier(.16,.78,.22,1) forwards}
 .pet-fire-ultimate b{position:absolute;top:88px;font-size:30px;color:white;text-shadow:0 0 18px #f70}
-.pet-fire-explosion{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:hidden;background:radial-gradient(circle at 50% 70%,rgb(255 238 174/.95),rgb(255 111 34/.72) 18%,rgb(111 22 12/.4) 43%,transparent 70%);animation:fire-screen-flash .95s ease-out forwards;mix-blend-mode:screen}
-.pet-fire-explosion i{position:absolute;left:50%;top:68%;width:20px;height:20px;border:7px solid #fff4bd;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 24px #ff8a28;animation:fire-ring .9s cubic-bezier(.08,.72,.2,1) forwards}
+.pet-fire-explosion{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:visible;mix-blend-mode:screen;animation:fire-screen-flash .95s ease-out forwards;background:radial-gradient(circle at var(--blast-x) var(--blast-y),rgb(255 238 174/.55),rgb(255 111 34/.28) 10%,transparent 30%)}
+.pet-fire-explosion i{position:absolute;left:var(--blast-x);top:var(--blast-y);width:20px;height:20px;border:7px solid #fff4bd;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 24px #ff8a28;animation:fire-ring .9s cubic-bezier(.08,.72,.2,1) forwards}
 .pet-fire-explosion i:nth-child(2){border-color:#ffb44c;animation-delay:.08s}.pet-fire-explosion i:nth-child(3){border-color:#e94c24;animation-delay:.16s}
-.pet-fire-explosion span{position:absolute;left:50%;top:68%;width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 0 55px 35px #ff9a38,0 0 110px 65px #e43;transform:translate(-50%,-50%);animation:fire-core .8s ease-out forwards}
+.pet-fire-explosion span{position:absolute;left:var(--blast-x);top:var(--blast-y);width:28px;height:28px;border-radius:50%;background:#fff;box-shadow:0 0 55px 35px #ff9a38,0 0 110px 65px #e43;transform:translate(-50%,-50%);animation:fire-core .8s ease-out forwards}
 @keyframes fire-ring{to{width:min(150vw,1200px);height:min(150vw,1200px);opacity:0;border-width:2px}}
 @keyframes fire-core{to{transform:translate(-50%,-50%) scale(15);opacity:0}}
 @keyframes fire-screen-flash{0%{opacity:0}18%{opacity:1}100%{opacity:0}}
@@ -372,8 +396,8 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__character:active{cursor:grabbing}
 .pet-companion__character:focus-visible,.pet-companion__restore:focus-visible,.pet-companion__panel button:focus-visible{outline:2px solid #d9954e;outline-offset:4px}
 .pet-companion__bubble{position:absolute;left:50%;bottom:calc(100% - 5px);width:max-content;max-width:230px;padding:9px 13px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);font:500 12px/1.45 Inter,system-ui,sans-serif;box-shadow:0 8px 28px rgb(0 0 0/.12);transform:translateX(-50%) rotate(var(--pet-counter-rotation,0deg));transform-origin:50% 50%;animation:pet-bubble-in .2s ease-out}
-.pet-companion__panel{position:absolute;left:20px;bottom:24px;width:min(350px,calc(100vw - 40px));max-height:min(78vh,680px);overflow:auto;padding:17px;border:1px solid var(--border);border-radius:20px;background:color-mix(in srgb,var(--background) 94%,transparent);color:var(--foreground);box-shadow:0 18px 55px rgb(0 0 0/.18);backdrop-filter:blur(20px);pointer-events:auto;font-family:Inter,system-ui,sans-serif}
-.pet-companion__panel-head{display:flex;align-items:center;gap:11px}
+.pet-companion__panel{position:absolute;left:20px;bottom:24px;width:min(440px,calc(100vw - 40px));min-width:min(300px,calc(100vw - 24px));height:auto;max-height:min(84vh,820px);min-height:320px;resize:both;overflow:auto;padding:19px;border:1px solid var(--border);border-radius:20px;background:color-mix(in srgb,var(--background) 94%,transparent);color:var(--foreground);box-shadow:0 18px 55px rgb(0 0 0/.18);backdrop-filter:blur(20px);pointer-events:auto;font-family:Inter,system-ui,sans-serif}
+.pet-companion__panel-head{display:flex;align-items:center;gap:11px;cursor:grab;user-select:none;touch-action:none}.pet-companion__panel-head:active{cursor:grabbing}
 .pet-companion__avatar{width:48px;height:48px;flex:none;border-radius:15px;background:linear-gradient(145deg,#fff1d9,#f4c88f);overflow:hidden}
 .pet-companion__identity{display:grid;gap:3px;min-width:0;flex:1}
 .pet-companion__identity strong{font-size:14px;font-weight:700}
@@ -435,6 +459,6 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-panel-enter-from,.pet-panel-leave-to{opacity:0;transform:translateY(8px)}
 @keyframes pet-spell-flight{to{transform:translate3d(var(--spell-dx),var(--spell-dy),0) scale(.45);opacity:.2}}
 @keyframes pet-bubble-in{from{opacity:0;transform:translate(-50%,5px)}to{opacity:1;transform:translate(-50%,0)}}
-@media(max-width:640px){.pet-companion__panel{left:12px;bottom:12px;width:min(310px,calc(100vw - 24px))}.pet-companion__character{width:88px;height:88px}}
+@media(max-width:640px){.pet-companion__panel{left:12px;bottom:12px;width:min(390px,calc(100vw - 24px));min-width:0}.pet-companion__character{width:88px;height:88px}}
 @media(prefers-reduced-motion:reduce){.pet-companion__character,.pet-companion__panel,.pet-companion__track i{transition:none!important}.pet-panel-enter-active,.pet-panel-leave-active{transition:none}}
 </style>
