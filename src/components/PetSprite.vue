@@ -3,16 +3,16 @@ import { computed, useId, type CSSProperties } from 'vue'
 
 export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
-export type PetLook = { hat: 'none' | 'beanie' | 'wizard' | 'helmet'; weapon: 'none' | 'sword' | 'staff' | 'wrench'; tint: 'orange' | 'cream' | 'mint' | 'violet' }
+export type PetClassLook = 'guardian' | 'mage' | 'rogue' | 'engineer'
 
-const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; speed?: number; face?: PetFace; look?: PetLook }>(), {
+const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; speed?: number; face?: PetFace; petClass?: PetClassLook; magePath?: 'fire' | 'water'; level?: number }>(), {
   facingRight: true,
   speed: 1,
   face: 'neutral',
-  look: () => ({ hat: 'none', weapon: 'none', tint: 'orange' })
+  petClass: 'guardian', magePath: 'fire', level: 1
 })
 const uid = `pet-${useId().replace(/:/g, '')}`
-const fur = computed(() => ({ orange: ['#f6bd72', '#df8747', '#b95f36'], cream: ['#f3e5c7', '#d5bd91', '#a88d68'], mint: ['#b8c8b7', '#899f8c', '#617766'], violet: ['#c5b7d2', '#9582aa', '#6f5c83'] })[props.look.tint])
+const fur = computed(() => ({ guardian: ['#c9cbd0', '#8e969f', '#555f6a'], mage: ['#d9c8ee', '#9d83c4', '#65517f'], rogue: ['#d7b08c', '#a87555', '#684936'], engineer: ['#c5c6a2', '#8e9a6b', '#586345'] })[props.petClass])
 const style = computed<CSSProperties>(() => ({
   transform: 'scaleX(var(--pet-direction, 1))',
   '--pet-speed': String(Math.max(.35, Math.min(2.5, props.speed)))
@@ -57,35 +57,34 @@ const style = computed<CSSProperties>(() => ({
         <path d="M56 69 37 66m20 9-17 4m68-10 19-3m-19 9 17 4" fill="none" stroke="#a76b43" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
         <ellipse cx="55" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/><ellipse cx="108" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/>
       </g>
-      <g v-if="look.hat === 'beanie'" class="cat-hat">
-        <path d="M47 36Q49 8 80 7Q111 8 114 36L109 43H52Z" fill="#456477" stroke="#2d4658" stroke-width="3"/>
-        <path d="M48 34Q80 28 113 34L112 43Q80 49 49 43Z" fill="#d7e0df" stroke="#2d4658" stroke-width="2"/>
-        <circle cx="80" cy="7" r="5" fill="#d7e0df"/>
+      <g v-if="petClass === 'guardian'" class="class-gear class-gear--guardian">
+        <path d="M43 40Q44 13 80 10Q116 13 117 40L108 47H52Z" fill="#667784" stroke="#394a55" stroke-width="3"/>
+        <path d="M42 38Q80 32 118 38L116 47Q80 53 44 47Z" fill="#b9c8ce" stroke="#526571" stroke-width="2"/>
+        <path d="M80 13V43" stroke="#e4d7ae" stroke-width="3"/>
+        <path d="M101 82 121 76 139 84V101Q135 117 120 126Q105 117 101 101Z" fill="#7893a1" stroke="#3e5968" stroke-width="3"/>
+        <path d="M120 83V117M106 96H134" stroke="#e2edf0" stroke-width="3"/>
       </g>
-      <g v-else-if="look.hat === 'wizard'" class="cat-hat">
-        <path d="M48 39Q65 17 78 -13Q88 12 113 38Q82 31 48 39Z" fill="#51466f" stroke="#302944" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M49 37Q80 29 113 37L116 45Q80 51 46 45Z" fill="#bda7d7" stroke="#51466f" stroke-width="2"/>
-        <path d="m78 12 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#f1d78c"/>
+      <g v-else-if="petClass === 'mage'" class="class-gear class-gear--mage">
+        <path d="M45 39Q51 16 80 13Q109 16 115 39L108 46H52Z" fill="#54416f" stroke="#342748" stroke-width="3"/>
+        <path d="M49 37Q80 31 112 37L115 45Q80 52 46 45Z" fill="#b9a2d8" stroke="#54416f" stroke-width="2"/>
+        <path d="M79 19 83 28 93 31 83 35 79 44 75 35 65 31 75 28Z" fill="#f3d58c"/>
+        <path d="M116 112 132 66" stroke="#765638" stroke-width="5" stroke-linecap="round"/>
+        <circle cx="134" cy="59" r="9" :fill="magePath === 'fire' ? '#ff8b45' : '#80d8f4'" :stroke="magePath === 'fire' ? '#c34e29' : '#3988bd'" stroke-width="3"/>
+        <circle cx="134" cy="59" r="4" fill="#fff" opacity=".9"/>
       </g>
-      <g v-else-if="look.hat === 'helmet'" class="cat-hat">
-        <path d="M44 39Q45 7 80 6Q115 7 116 39L108 43H52Z" fill="#aab7bd" stroke="#596a73" stroke-width="3"/>
-        <path d="M42 37Q80 31 118 37L116 46Q80 51 44 46Z" fill="#dce3e4" stroke="#596a73" stroke-width="2"/>
-        <path d="M80 7V0" stroke="#596a73" stroke-width="4" stroke-linecap="round"/>
+      <g v-else-if="petClass === 'rogue'" class="class-gear class-gear--rogue">
+        <path d="M49 37Q54 18 80 16Q106 18 111 37L104 44H56Z" fill="#51443d" stroke="#302820" stroke-width="3"/>
+        <path d="M48 38 112 38" stroke="#b48b60" stroke-width="5" stroke-linecap="round"/>
+        <path d="m108 104 29-34 5 5-27 35Z" fill="#d8e1e3" stroke="#657984" stroke-width="2"/>
+        <path d="m115 113 10 8" stroke="#9c6945" stroke-width="5" stroke-linecap="round"/>
       </g>
-      <g v-if="mode === 'defend'" class="cat-shield">
-        <path d="M96 76 117 68 138 76V94Q135 111 117 121Q99 111 96 94Z" fill="#8fa9b7" stroke="#526b79" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M117 75V113M102 87H132" stroke="#e1edf0" stroke-width="3" stroke-linecap="round"/>
-      </g>
-      <g v-if="look.weapon !== 'none'" class="cat-held-weapon" :class="`cat-held-weapon--${look.weapon}`">
-        <g v-if="look.weapon === 'sword'" stroke-linejoin="round">
-          <path d="M111 111 139 71 145 77 119 117Z" fill="#dce7eb" stroke="#718493" stroke-width="2"/><path d="m114 116 13 9-5 6-13-9Z" fill="#a87549" stroke="#79533a" stroke-width="2"/><path d="m108 111 15 11" stroke="#e4c28b" stroke-width="4" stroke-linecap="round"/>
-        </g>
-        <g v-else-if="look.weapon === 'staff'" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M116 126 133 42" stroke="#805735" stroke-width="6"/><path d="m132 28 10 8-9 13-10-8Z" fill="#8ed6e0" stroke="#4b8998" stroke-width="3"/><path d="m132 32 1 13m-5-7 10 1" stroke="#eaffff" stroke-width="2"/>
-        </g>
-        <g v-else stroke-linecap="round" stroke-linejoin="round">
-          <path d="m112 112 19 14 7-8-19-14Z" fill="#aebbc1" stroke="#647782" stroke-width="2.5"/><path d="m133 106 8-8 9 8-8 8Z" fill="#d4dfe2" stroke="#647782" stroke-width="2.5"/><path d="m133 106 8-8" stroke="#647782" stroke-width="3"/>
-        </g>
+      <g v-else class="class-gear class-gear--engineer">
+        <path d="M50 40Q53 19 80 17Q107 19 110 40L104 46H56Z" fill="#6d7950" stroke="#455034" stroke-width="3"/>
+        <path d="M49 39H111" stroke="#d4d7b5" stroke-width="5"/>
+        <rect x="28" y="77" width="25" height="27" rx="7" fill="#7f8e62" stroke="#4e6042" stroke-width="3"/>
+        <path d="M34 84h13m-13 7h13" stroke="#d5d9b8" stroke-width="2"/>
+        <path d="M112 111 128 94" stroke="#9babb0" stroke-width="5" stroke-linecap="round"/>
+        <path d="m125 90 8-7 8 8-8 8Z" fill="#c7d2d4" stroke="#647982" stroke-width="2"/>
       </g>
       <g class="pet-sparkles" fill="#f3bd61"><path d="m23 31 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/><path d="m135 61 1.5 4.5L141 67l-4.5 1.5L135 73l-1.5-4.5L129 67l4.5-1.5Z"/></g>
       <g class="pet-stars" fill="#f3bd61"><path d="m29 23 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z"/><path d="m131 25 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/></g>
@@ -98,9 +97,10 @@ const style = computed<CSSProperties>(() => ({
 <style scoped>
 .pet-art{position:relative;width:100%;height:100%;transform-origin:50% 85%;filter:drop-shadow(0 8px 8px rgb(0 0 0/.12));--speed:var(--pet-speed,1)}
 .pet-art svg{width:100%;height:100%;overflow:visible}
-.cat-hat{transform-origin:80px 42px}
-.cat-held-weapon{transform-origin:112px 119px}
-.pet-art--attack .cat-held-weapon{animation:weapon-strike .38s ease-in-out}
+.class-gear{transform-box:fill-box;transform-origin:50% 50%}
+.pet-art--attack .class-gear--rogue{animation:weapon-strike .32s ease-in-out}
+.pet-art--cast .class-gear--mage{animation:magic-cast .42s ease-in-out}
+.pet-art--attack .class-gear--guardian{animation:shield-guard .38s ease-in-out}
 .cat-tail,.cat-body,.cat-head,.leg,.pet-stars,.pet-play-toy{transform-box:fill-box}
 .cat-tail{transform-origin:100% 80%;animation:tail-sway calc(2.8s / var(--speed)) ease-in-out infinite}
 .cat-body{transform-origin:50% 100%;animation:cat-breathe calc(3s / var(--speed)) ease-in-out infinite}
@@ -166,7 +166,8 @@ const style = computed<CSSProperties>(() => ({
 @keyframes stars-orbit{to{transform:rotate(360deg)}}
 @keyframes cat-happy{50%{transform:rotate(-8deg) translateY(-4px)}}
 @keyframes shield-guard{to{transform:translateY(-3px) rotate(-4deg)}}
-@keyframes weapon-strike{0%,100%{transform:rotate(0)}45%{transform:rotate(-28deg) translate(-3px,-5px)}}
+@keyframes weapon-strike{0%,100%{transform:rotate(0)}45%{transform:rotate(-34deg) translate(-3px,-5px)}}
+@keyframes magic-cast{0%,100%{transform:translateY(0)}45%{transform:translateY(-5px) scale(1.05)}}
 @keyframes sparkle{0%,100%{transform:scale(.6);opacity:0}40%,70%{transform:scale(1);opacity:1}}
 @keyframes land-squash{0%{transform:scale(1.18,.78)}65%{transform:scale(.92,1.08)}100%{transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.pet-art *{animation:none!important;transition:none!important}}
