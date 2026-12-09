@@ -23,6 +23,8 @@ const facingRight = ref(true)
 const position = ref({ x: 24, y: 0 })
 const body = usePetBody()
 const helperBodies = [usePetBody(), usePetBody()]
+const helperAttackPhase: ('idle' | 'outbound' | 'returning')[] = ['idle', 'idle']
+let nextEngineerAttackAt = 0
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const classes = [
   { id: 'guardian', name: 'Страж', icon: 'Щ', detail: 'Держит позицию и наносит тяжёлые удары' },
@@ -106,17 +108,32 @@ function updateEngineerHelpers(dt: number, now: number) {
     if (helperBody.active.value) {
       helperBody.step(dt, bounds(), now)
       helpers.value[index] = { x: helperBody.position.x, y: helperBody.position.y, mode: 'thrown' }
-      if (!helperBody.active.value) helpers.value[index].mode = 'landing'
+      if (helperAttackPhase[index] === 'outbound' && enemy.value && enemy.value.phase !== 'defeated') {
+        const direction = enemy.value.x + 44 > helperBody.position.x ? 1 : -1
+        const reachedEnemy = direction > 0 ? helperBody.position.x >= enemy.value.x - 18 : helperBody.position.x <= enemy.value.x + 72
+        if (reachedEnemy) {
+          damageEnemy(enemy.value, 7 + petStats.level * 2)
+          helperAttackPhase[index] = 'returning'
+          helperBody.velocity.x = -direction * 500
+          helperBody.velocity.y = -250
+          helpers.value[index].mode = 'attack'
+        }
+      }
+      if (!helperBody.active.value) {
+        helpers.value[index].mode = 'landing'
+        helperAttackPhase[index] = 'idle'
+      }
       return
     }
     const targetX = clamp(position.value.x + offsets[index], 8, bounds().right)
-    const targetY = ground() + 18
+    const targetY = ground() + 50
     const current = helpers.value[index]
     const blend = Math.min(1, dt * (enemy.value ? 8 : 5.5))
     const x = current.x + (targetX - current.x) * blend
     const y = current.y + (targetY - current.y) * blend
     helpers.value[index] = { x, y, mode: Math.abs(targetX - x) > 13 ? 'walk' : 'idle' }
     helperBody.setPosition(x, y)
+    helperAttackPhase[index] = 'idle'
   })
 }
 function resize() { if (!body.active.value && !drag) { position.value = { x: clamp(position.value.x, 8, bounds().right), y: ground() }; body.setPosition(position.value.x, position.value.y) }
@@ -202,7 +219,7 @@ function chooseClass(value: PetClass) {
   if (value === 'engineer') {
     helperBodies.forEach((helperBody, index) => {
       const x = clamp(position.value.x + (index === 0 ? -34 : 54), 8, bounds().right)
-      const y = ground() + 18
+      const y = ground() + 50
       helperBody.setPosition(x, y)
       helpers.value[index] = { x, y, mode: 'idle' }
     })
@@ -322,82 +339,24 @@ function updateBattle(dt: number, now: number) {
     }
   } else if (archetype === 'engineer') {
     facingRight.value = direction > 0
-    if (Math.abs(distance) > 250) { position.value.x = clamp(position.value.x + direction * 75 * dt, 8, bounds().right); mode.value = 'walk' }
-    else mode.value = 'idle'
-    const duration = [900, 850, 1050, 780, 920, 1100, 880, 760][engineerStuntIndex]
-    const progress = clamp((now - engineerStuntStartedAt) / duration, 0, 1)
-    const smooth = (value: number) => value * value * (3 - 2 * value)
-    const p = smooth(progress)
-    const base = petCenter
-    const span = clamp(Math.abs(distance) * .12, 52, 94)
-    const floor = ground() + 20
-    const left = base - span
-    const right = base + span
-    const choreography: Record<EngineerStunt, { x: number; y: number; mode: PetMode }[]> = {
-      slip: [
-        { x: left + p * span * 1.65, y: floor - Math.sin(progress * Math.PI) * 32, mode: 'thrown' },
-        { x: right - p * span * 1.65, y: floor - Math.sin(progress * Math.PI) * 26, mode: 'zoomies' }
-      ],
-      pileup: [
-        { x: base - 34 + p * 22, y: floor - Math.sin(progress * Math.PI) * 22, mode: 'dizzy' },
-        { x: base + 34 - p * 22, y: floor - 24 - Math.sin(progress * Math.PI) * 12, mode: 'thrown' }
-      ],
-      spin: [
-        { x: left + p * span * 1.8, y: floor - Math.sin(progress * Math.PI) * 42, mode: 'zoomies' },
-        { x: right - p * span * 1.8, y: floor - Math.sin(progress * Math.PI) * 28, mode: 'attack' }
-      ],
-      launch: [
-        { x: left + p * span * 1.45, y: floor - Math.sin(progress * Math.PI) * 126, mode: 'thrown' },
-        { x: right - p * span * .5, y: floor - Math.sin(progress * Math.PI) * 24, mode: 'attack' }
-      ],
-      pinball: [
-        { x: left + (progress < .5 ? p * span * 1.8 : span * 1.8 - (p - .5) * span * 1.8), y: floor - Math.sin(progress * Math.PI) * 62, mode: 'zoomies' },
-        { x: right - (progress < .5 ? p * span * 1.8 : span * 1.8 - (p - .5) * span * 1.8), y: floor - Math.sin(progress * Math.PI) * 44, mode: 'thrown' }
-      ],
-      tumble: [
-        { x: left + p * span * 2, y: floor - Math.sin(progress * Math.PI) * 54, mode: 'thrown' },
-        { x: right - p * span * 2, y: floor - Math.sin(progress * Math.PI) * 48, mode: 'thrown' }
-      ],
-      stack: [
-        { x: base - 24 + p * 16, y: floor - 8, mode: 'attack' },
-        { x: base + 18 - p * 12, y: floor - 58 - Math.sin(progress * Math.PI) * 22, mode: 'thrown' }
-      ],
-      ricochet: [
-        { x: right - p * span * 1.9, y: floor - Math.sin(progress * Math.PI) * 72, mode: 'thrown' },
-        { x: left + p * span * 1.9, y: floor - Math.sin(progress * Math.PI) * 56, mode: 'zoomies' }
-      ]
+    position.value.y = ground()
+    mode.value = 'idle'
+    facingRight.value = direction > 0
+    if (now >= nextEngineerAttackAt) {
+      const readyIndex = helperAttackPhase.findIndex((phase, index) => phase === 'idle' && !helperBodies[index].active.value)
+      if (readyIndex >= 0) {
+        const helperBody = helperBodies[readyIndex]
+        const helper = helpers.value[readyIndex]
+        helperBody.setPosition(helper.x, helper.y)
+        helperBody.launch(direction * 690, -310)
+        helperAttackPhase[readyIndex] = 'outbound'
+        helpers.value[readyIndex] = { ...helper, mode: 'zoomies' }
+        nextEngineerAttackAt = now + 1450
+        say(readyIndex === 0 ? 'ПЕРВЫЙ ПОШЁЛ!' : 'СМЕНА!')
+      } else {
+        nextEngineerAttackAt = now + 220
+      }
     }
-    choreography[engineerStunt.value].forEach((helper, index) => {
-      const targetX = clamp(helper.x - 27, 8, bounds().right)
-      const blend = Math.min(1, dt * 7.5)
-      const currentHelper = helpers.value[index]
-      if (!helperBodies[index].active.value) {
-        const x = currentHelper.x + (targetX - currentHelper.x) * blend
-        const y = currentHelper.y + (helper.y - currentHelper.y) * blend
-        helpers.value[index] = { x, y, mode: helper.mode }
-        helperBodies[index].setPosition(x, y)
-      }
-    })
-    if (now >= nextEngineerStuntAt) {
-      engineerStuntIndex = (engineerStuntIndex + 1) % engineerStunts.length
-      engineerStunt.value = engineerStunts[engineerStuntIndex]
-      engineerStuntStartedAt = now
-      const durations = [900, 850, 1050, 780, 920, 1100, 880, 760]
-      nextEngineerStuntAt = now + durations[engineerStuntIndex]
-      const damage = [4, 7, 5, 14, 9, 6, 8, 12][engineerStuntIndex] + petStats.level * (engineerStuntIndex === 3 || engineerStuntIndex === 7 ? 3 : 1)
-      if (engineerStunt.value === 'launch' || engineerStunt.value === 'ricochet') {
-        const palIndex = engineerStunt.value === 'launch' ? engineerStuntIndex % 2 : (engineerStuntIndex + 1) % 2
-        const pal = helperBodies[palIndex]
-        if (!pal.active.value) {
-          pal.setPosition(helpers.value[palIndex].x, helpers.value[palIndex].y)
-          pal.launch(direction * (engineerStunt.value === 'launch' ? 560 : 430), engineerStunt.value === 'launch' ? -520 : -390)
-          helpers.value[palIndex] = { ...helpers.value[palIndex], mode: 'thrown' }
-        }
-      }
-      damageEnemy(current, damage)
-      if (engineerStunt.value === 'launch') say('КОТЯЧЬЯ КАТАПУЛЬТА!')
-      else if (engineerStunt.value === 'pinball') say('ПИН-БОЛЛ!')
-      else if (engineerStunt.value === 'ricochet') say('ОТСКОК!')
       current.nextAttackAt = nextEngineerStuntAt
     }
   } else {
@@ -426,7 +385,7 @@ function startCompanion() {
   body.setPosition(position.value.x, position.value.y)
   helperBodies.forEach((helperBody, index) => {
     const x = clamp(position.value.x + (index === 0 ? -34 : 54), 8, bounds().right)
-    const y = ground() + 18
+    const y = ground() + 50
     helperBody.setPosition(x, y)
     helpers.value[index] = { x, y, mode: 'idle' }
   })
@@ -452,7 +411,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
-      <template v-if="petStats.class === 'engineer' && !drag">
+      <template v-if="petStats.class === 'engineer' && !drag && !body.active.value">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :class="['is-' + engineerStunt, 'pal-' + index]" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
         </div>
