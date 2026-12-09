@@ -56,8 +56,7 @@ function load(): PetStats {
       const minutes = Math.min(1440, Math.max(0, Date.now() - stats.lastSeenAt) / 60_000)
       stats.hunger = clamp(stats.hunger - minutes * .18)
       stats.mood = clamp(stats.mood - minutes * .06)
-      stats.energy = clamp(stats.energy + minutes * .12)
-    }
+          }
     stats.lastSeenAt = Date.now()
     return stats
   } catch { return defaults() }
@@ -117,7 +116,7 @@ export function tickPet(deltaMs: number, sleeping = false) {
   const minutes = Math.min(5, Math.max(0, deltaMs) / 60_000)
   if (!minutes) return
   petStats.hunger = clamp(petStats.hunger - minutes * .55)
-  petStats.energy = clamp(petStats.energy + minutes * (sleeping ? 24 : -.22))
+  petStats.energy = clamp(petStats.energy + minutes * (sleeping ? 36 : -.22))
   petStats.mood = clamp(petStats.mood + (petStats.hunger < 25 ? -minutes * .5 : minutes * .08))
   petStats.lastSeenAt = Date.now()
 }
