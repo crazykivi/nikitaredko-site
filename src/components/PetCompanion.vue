@@ -36,7 +36,11 @@ function spawnBanditSlash(x: number, y: number, direction: number) {
   const id = ++nextBanditSlashId
   banditSlashes.value.push({ id, x: clamp(x + direction * 20, 8, window.innerWidth - 52), y: y - 28, angle: direction > 0 ? -24 : 24 })
   if (banditSlashes.value.length > 5) banditSlashes.value.shift()
-  const timer = setTimeout(() => { banditSlashes.value = banditSlashes.value.filter(slash => slash.id !== id) }, 390)
+  const timer = setTimeout(() => {
+    banditSlashes.value = banditSlashes.value.filter(slash => slash.id !== id)
+    const timerIndex = banditSlashTimers.indexOf(timer)
+    if (timerIndex >= 0) banditSlashTimers.splice(timerIndex, 1)
+  }, 390)
   banditSlashTimers.push(timer)
 }
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
