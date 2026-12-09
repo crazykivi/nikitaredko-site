@@ -117,7 +117,7 @@ export function tickPet(deltaMs: number, sleeping = false) {
   const minutes = Math.min(5, Math.max(0, deltaMs) / 60_000)
   if (!minutes) return
   petStats.hunger = clamp(petStats.hunger - minutes * .55)
-  petStats.energy = clamp(petStats.energy + minutes * (sleeping ? 2.4 : -.22))
+  petStats.energy = clamp(petStats.energy + minutes * (sleeping ? 12 : -.22))
   petStats.mood = clamp(petStats.mood + (petStats.hunger < 25 ? -minutes * .5 : minutes * .08))
   petStats.lastSeenAt = Date.now()
 }
