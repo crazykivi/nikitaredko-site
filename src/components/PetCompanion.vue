@@ -10,7 +10,9 @@ const pet = ref<HTMLButtonElement | null>(null)
 const panelOpen = ref(false)
 const panel = ref<HTMLElement | null>(null)
 const panelPosition = ref<{ left: number; top: number } | null>(null)
-let panelDrag: { x: number; y: number; left: number; top: number } | null = null
+let panelDrag: { pointerId: number; x: number; y: number; left: number; top: number } | null = null
+const engineerStunt = ref<'slip' | 'pileup' | 'spin' | 'launch'>('slip')
+let nextEngineerStuntAt = 0
 const message = ref('')
 const mode = ref<PetMode>('idle')
 const facingRight = ref(true)
@@ -135,22 +137,29 @@ function onPointerCancel() { drag = null; mode.value = 'idle' }
 function interact(action: 'feed' | 'pet') { const result = action === 'feed' ? feedPet() : petPet(); say(result.message); if (result.ok) { mode.value = action === 'pet' ? 'happy' : 'sit'; modeUntil = performance.now() + 2200 } }
 function onHide() { panelOpen.value = false; togglePet() }
 function panelPointerDown(event: PointerEvent) {
-  if ((event.target as HTMLElement).closest('button')) return
+  if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return
   const rect = panel.value?.getBoundingClientRect()
+  const header = event.currentTarget as HTMLElement
   if (!rect) return
-  panelDrag = { x: event.clientX, y: event.clientY, left: rect.left, top: rect.top }
-  window.addEventListener('pointermove', panelPointerMove)
-  window.addEventListener('pointerup', panelPointerUp, { once: true })
+  event.preventDefault()
+  panelDrag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top }
+  header.setPointerCapture(event.pointerId)
 }
 function panelPointerMove(event: PointerEvent) {
-  if (!panelDrag || !panel.value) return
+  if (!panelDrag || panelDrag.pointerId !== event.pointerId || !panel.value) return
   const rect = panel.value.getBoundingClientRect()
   panelPosition.value = {
     left: clamp(panelDrag.left + event.clientX - panelDrag.x, 0, Math.max(0, window.innerWidth - rect.width)),
     top: clamp(panelDrag.top + event.clientY - panelDrag.y, 0, Math.max(0, window.innerHeight - Math.min(rect.height, 120)))
   }
 }
-function panelPointerUp() { panelDrag = null; window.removeEventListener('pointermove', panelPointerMove) }
+function panelPointerUp(event: PointerEvent) {
+  if (!panelDrag || panelDrag.pointerId !== event.pointerId) return
+  const header = event.currentTarget as HTMLElement
+  if (header.hasPointerCapture(event.pointerId)) header.releasePointerCapture(event.pointerId)
+  panelDrag = null
+}
+function panelPointerCancel(event: PointerEvent) { panelPointerUp(event) }
 const panelStyle = computed(() => panelPosition.value ? { left: `${panelPosition.value.left}px`, top: `${panelPosition.value.top}px`, right: 'auto', bottom: 'auto' } : undefined)
 function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value } }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
@@ -266,10 +275,21 @@ function updateBattle(dt: number, now: number) {
     }
   } else if (archetype === 'engineer') {
     facingRight.value = direction > 0
-    const targets = [current.x - 26, current.x + 54]
-    helpers.value = helpers.value.map((helper, index) => { const dx = clamp(targets[index], 8, bounds().right) - helper.x; return { x: helper.x + Math.sign(dx) * Math.min(Math.abs(dx), 250 * dt), y: ground() + 22, mode: Math.abs(dx) < 52 ? 'attack' as PetMode : 'zoomies' as PetMode } })
     if (Math.abs(distance) > 250) { position.value.x = clamp(position.value.x + direction * 75 * dt, 8, bounds().right); mode.value = 'walk' }
-    else if (now >= current.nextAttackAt) { mode.value = 'idle'; damageEnemy(current, 5 + petStats.level * 2); current.nextAttackAt = now + Math.max(650, 1050 - petStats.level * 35) }
+    else mode.value = 'idle'
+    const center = current.x + 44
+    const offsets = engineerStunt.value === 'pileup' ? [-8, 8] : engineerStunt.value === 'spin' ? [-22, 22] : engineerStunt.value === 'launch' ? [-52, 52] : [-34, 34]
+    helpers.value = helpers.value.map((helper, index) => ({
+      x: clamp(center + offsets[index] - 27, 8, bounds().right),
+      y: ground() + 20,
+      mode: engineerStunt.value === 'slip' ? 'thrown' as PetMode : engineerStunt.value === 'pileup' ? 'dizzy' as PetMode : engineerStunt.value === 'spin' ? 'zoomies' as PetMode : 'attack' as PetMode
+    }))
+    if (now >= nextEngineerStuntAt) {
+      engineerStunt.value = engineerStunt.value === 'slip' ? 'pileup' : engineerStunt.value === 'pileup' ? 'spin' : engineerStunt.value === 'spin' ? 'launch' : 'slip'
+      nextEngineerStuntAt = now + (engineerStunt.value === 'launch' ? 760 : engineerStunt.value === 'pileup' ? 920 : 1150)
+      if (engineerStunt.value === 'launch') { damageEnemy(current, 12 + petStats.level * 3); say('КОТЯЧЬЯ КАТАПУЛЬТА!'); current.nextAttackAt = now + 1800 }
+      else if (engineerStunt.value === 'pileup') { damageEnemy(current, 3 + petStats.level); current.nextAttackAt = now + 700 }
+    }
   } else {
     // The guardian is deliberately a stationary front-line fighter.
     facingRight.value = direction > 0
@@ -312,7 +332,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="enemy && petStats.class === 'engineer'">
-        <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
+        <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :class="['is-' + engineerStunt, 'pal-' + index]" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
         </div>
       </template>
@@ -322,7 +342,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       </button>
       <Transition name="pet-panel">
         <section v-if="panelOpen" ref="panel" class="pet-companion__panel" :style="panelStyle" aria-label="Панель питомца">
-          <header class="pet-companion__panel-head" @pointerdown="panelPointerDown">
+          <header class="pet-companion__panel-head" @pointerdown="panelPointerDown" @pointermove="panelPointerMove" @pointerup="panelPointerUp" @pointercancel="panelPointerCancel">
             <div class="pet-companion__avatar"><PetSprite mode="idle" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" :fur-color="petStats.furColor" :outfit="petStats.outfit" /></div>
             <div class="pet-companion__identity"><strong>{{ petStats.name }}</strong><span>Твой маленький компаньон</span></div>
             <span class="pet-companion__level">LVL {{ petStats.level }}</span>
@@ -376,7 +396,16 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion{position:fixed;inset:0;z-index:44;pointer-events:none;overflow:clip}
 .pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
-.pet-engineer-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18))}
+.pet-engineer-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18));transform-origin:50% 85%}
+.pet-engineer-pal.is-slip{animation:engineer-slip .72s cubic-bezier(.2,.8,.2,1) infinite alternate}
+.pet-engineer-pal.is-pileup{animation:engineer-pileup .9s ease-in-out infinite alternate}
+.pet-engineer-pal.is-spin{animation:engineer-spin .48s linear infinite}
+.pet-engineer-pal.is-launch{animation:engineer-launch .72s cubic-bezier(.2,.8,.2,1) infinite alternate}
+.pet-engineer-pal.pal-1.is-pileup{z-index:3;animation-delay:.12s}
+@keyframes engineer-slip{0%{transform:translate(-9px,0) rotate(-8deg)}35%{transform:translate(13px,3px) rotate(34deg)}100%{transform:translate(18px,0) rotate(58deg)}}
+@keyframes engineer-pileup{0%{transform:translateY(0) rotate(-5deg)}100%{transform:translateY(-21px) rotate(14deg)}}
+@keyframes engineer-spin{to{transform:rotate(720deg) scale(1.08)}}
+@keyframes engineer-launch{0%{transform:translateY(0) rotate(-18deg)}100%{transform:translateY(-48px) rotate(32deg) scale(.86)}}
 .pet-engineer-pal .pet-art{width:54px;height:54px}
 .pet-companion__path-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .pet-companion__path-grid button{padding:9px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--foreground);font-size:11px;font-weight:650;cursor:pointer}
