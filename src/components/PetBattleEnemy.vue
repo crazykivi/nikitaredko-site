@@ -1,9 +1,9 @@
 <script setup lang="ts">
-defineProps<{ kind: 'null' | 'leak' | 'glitch'; hp: number; maxHp: number }>()
+defineProps<{ kind: 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'; hp: number; maxHp: number; frozen?: boolean }>()
 </script>
 
 <template>
-  <div class="pet-enemy" :class="`pet-enemy--${kind}`" aria-hidden="true">
+  <div class="pet-enemy" :class="[`pet-enemy--${kind}`, { 'is-frozen': frozen }]" aria-hidden="true">
     <svg viewBox="0 0 96 88">
       <g v-if="kind === 'null'">
         <path d="M27 29 18 13l16 8m28 8 15-16-2 21" fill="none" stroke="#7665bd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -24,6 +24,19 @@ defineProps<{ kind: 'null' | 'leak' | 'glitch'; hp: number; maxHp: number }>()
         <rect x="4" y="58" width="12" height="12" rx="3" fill="#d2a85e"/><rect x="79" y="22" width="11" height="11" rx="2" fill="#d2a85e"/>
         <path d="M10 61v6m-3-3h6m71-40v7m-3-3h6" stroke="#fff0bd" stroke-width="1.5"/>
       </g>
+      <g v-else-if="kind === 'crawler'">
+        <path d="M17 57 5 69m18-8-7 15m55-19 13 12m-27-8 9 15" stroke="#4d6872" stroke-width="6" stroke-linecap="round"/>
+        <path d="M17 48c0-17 13-27 31-27s31 10 31 27-13 28-31 28S17 65 17 48Z" fill="#6f9ca5" stroke="#42616b" stroke-width="3"/>
+        <path d="M25 42q23-19 46 0" fill="none" stroke="#b9e2df" stroke-width="5"/>
+        <circle cx="38" cy="49" r="5" fill="#f7e6a8"/><circle cx="59" cy="49" r="5" fill="#f7e6a8"/>
+        <path d="M42 64h12" stroke="#29464f" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <g v-else-if="kind === 'buffer'">
+        <path d="M20 53V35q0-14 14-14h28q14 0 14 14v18q0 24-28 24T20 53Z" fill="#c18c62" stroke="#815c43" stroke-width="3"/>
+        <path d="M30 30h36M29 38h38" stroke="#e8c69b" stroke-width="4" stroke-linecap="round"/>
+        <rect x="34" y="46" width="9" height="12" rx="4" fill="#fff0c9"/><rect x="54" y="46" width="9" height="12" rx="4" fill="#fff0c9"/>
+        <path d="M42 66q6-5 12 0" fill="none" stroke="#815c43" stroke-width="3" stroke-linecap="round"/>
+      </g>
       <g v-else>
         <path d="m22 30-10-15 22 8m30 7 17-15-3 24" fill="#bd6f9e" stroke="#87436f" stroke-width="3" stroke-linejoin="round"/>
         <path d="M16 48c0-18 13-30 32-30s32 12 32 30c0 18-13 29-32 29S16 66 16 48Z" fill="#b85d91" stroke="#87436f" stroke-width="3"/>
@@ -34,7 +47,7 @@ defineProps<{ kind: 'null' | 'leak' | 'glitch'; hp: number; maxHp: number }>()
         <path d="m8 41-5-5m83 5 7-5M12 70l-6 4m75-4 7 4" stroke="#e9a6c8" stroke-width="3" stroke-linecap="round"/>
       </g>
     </svg>
-    <div class="pet-enemy__name">{{ kind === 'null' ? 'Null' : kind === 'leak' ? 'Memory Leak' : 'The Glitch' }}</div>
+    <div class="pet-enemy__name">{{ kind === 'null' ? 'Null' : kind === 'leak' ? 'Memory Leak' : kind === 'glitch' ? 'The Glitch' : kind === 'crawler' ? 'Crawler' : 'Buffer' }}</div>
     <div class="pet-enemy__health"><i :style="{ width: `${Math.max(0, hp) / maxHp * 100}%` }" /></div>
   </div>
 </template>
@@ -47,6 +60,8 @@ defineProps<{ kind: 'null' | 'leak' | 'glitch'; hp: number; maxHp: number }>()
 .pet-enemy__health i{display:block;height:100%;border-radius:inherit;background:#d66f70;transition:width .18s}
 .pet-enemy--null svg{animation-duration:.9s}
 .pet-enemy--glitch svg{animation:pet-enemy-glitch .28s steps(2,end) infinite}
+.pet-enemy.is-frozen svg{filter:hue-rotate(145deg) saturate(.55);animation-play-state:paused}
+.pet-enemy.is-frozen:after{content:'';position:absolute;inset:8px 12px 19px;border:2px solid #a9eaff;border-radius:45%;box-shadow:0 0 12px #72d9ff;pointer-events:none}
 @keyframes pet-enemy-bob{50%{transform:translateY(-5px) rotate(2deg)}}
 @keyframes pet-enemy-glitch{0%,100%{transform:translate(0,0)}50%{transform:translate(2px,-3px) skewX(-3deg)}}
 @media(prefers-reduced-motion:reduce){.pet-enemy svg{animation:none}}
