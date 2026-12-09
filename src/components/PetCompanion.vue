@@ -275,12 +275,12 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       <div v-if="enemy && petStats.class === 'engineer'" class="pet-engineer-pals" :style="{ transform: `translate3d(${position.x - 15}px,${position.y + 45}px,0)` }"><PetSprite :key="`left-${enemy.hp}`" mode="attack" :facing-right="facingRight"/><PetSprite :key="`right-${enemy.hp}`" mode="attack" :facing-right="facingRight"/></div>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
-        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :look="petStats.equipment" />
+        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" />
       </button>
       <Transition name="pet-panel">
         <section v-if="panelOpen" class="pet-companion__panel" aria-label="Панель питомца">
           <header class="pet-companion__panel-head">
-            <div class="pet-companion__avatar"><PetSprite mode="idle" :look="petStats.equipment" /></div>
+            <div class="pet-companion__avatar"><PetSprite mode="idle" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" /></div>
             <div class="pet-companion__identity"><strong>{{ petStats.name }}</strong><span>Твой маленький компаньон</span></div>
             <span class="pet-companion__level">LVL {{ petStats.level }}</span>
             <button type="button" class="pet-companion__close" aria-label="Закрыть панель" @click="panelOpen = false">×</button>
@@ -303,11 +303,17 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
             <div class="pet-companion__track"><i :style="bar(Math.max(0, enemy.hp) / enemy.maxHp * 100)" /></div>
           </div>
           <div class="pet-companion__actions"><button type="button" @click="interact('pet')"><span>♡</span> Погладить</button><button type="button" @click="interact('feed')"><span>✦</span> Покормить</button></div>
-          <div class="pet-companion__wardrobe">
-            <div class="pet-companion__section-label">Экипировка <span>открывается с уровнем</span></div>
-            <div class="pet-companion__gear-row"><span>Шапка</span><button v-for="item in hats" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.hat === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('hat', item.id)">{{ item.id === 'none' ? '—' : item.id === 'beanie' ? 'Б' : item.id === 'helmet' ? 'Ш' : 'К' }}</button></div>
-            <div class="pet-companion__gear-row"><span>Оружие</span><button v-for="item in weapons" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.weapon === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('weapon', item.id)">{{ item.id === 'none' ? '—' : item.id === 'sword' ? 'М' : item.id === 'staff' ? 'П' : 'К' }}</button></div>
-            <div class="pet-companion__gear-row"><span>Цвет</span><button v-for="item in tints" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="['pet-companion__tint', `is-${item.id}`, { active: petStats.equipment.tint === item.id }]" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('tint', item.id)" /></div>
+          <div class="pet-companion__progression">
+            <div class="pet-companion__section-label">Развитие класса <span>уровень {{ petStats.level }}</span></div>
+            <template v-if="petStats.class === 'mage'">
+              <div class="pet-companion__path-grid">
+                <button v-for="path in magePaths" :key="path.id" type="button" :disabled="petStats.level < 2" :class="{ active: petStats.magePath === path.id }" @click="chooseMagePath(path.id)">{{ path.name }}</button>
+              </div>
+              <p>{{ magePaths.find(path => path.id === petStats.magePath)?.detail }}</p>
+              <div class="pet-companion__unlock"><b>Открыто:</b> {{ petStats.magePath === 'fire' ? (petStats.level >= 8 ? 'Большой взрыв — долгий каст, огромный урон и истощение' : 'Огненные снаряды') : (petStats.level >= 4 ? 'Ледяная магия — замедление и заморозка' : 'Водяные снаряды') }}</div>
+            </template>
+            <div v-else class="pet-companion__unlock"><b>{{ classes.find(item => item.id === petStats.class)?.name }}:</b> {{ petStats.class === 'guardian' ? 'Усиление брони и тяжёлых ответных ударов' : petStats.class === 'rogue' ? 'Более частые рывки и критические серии' : 'Два автономных мини-котёнка, скорость и сила атак растут с уровнем' }}</div>
+            <div class="pet-companion__skill-points">Очки развития: {{ petStats.skillPoints }} · способности усиливаются с уровнем</div>
           </div>
           <footer class="pet-companion__footer"><span>{{ petStats.xp % 60 }}/60 XP до следующего уровня</span><button type="button" @click="onHide">Спрятать котика</button></footer>
         </section>
