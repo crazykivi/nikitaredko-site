@@ -18,6 +18,11 @@ const router = createRouter({
       component: HomeView
     },
     {
+      path: '/pet-lab',
+      name: 'pet-lab',
+      component: () => import('../views/PetLabView.vue')
+    },
+    {
       path: '/about',
       name: 'about',
       component: () => import('../views/AboutView.vue')
