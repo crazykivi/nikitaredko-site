@@ -197,7 +197,18 @@ function panelPointerCancel(event: PointerEvent) { panelPointerUp(event) }
 const panelStyle = computed(() => panelPosition.value ? { left: `${panelPosition.value.left}px`, top: `${panelPosition.value.top}px`, right: 'auto', bottom: 'auto' } : undefined)
 function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value } }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
-function chooseClass(value: PetClass) { setPetClass(value); say(classes.find(item => item.id === value)?.name ?? '') }
+function chooseClass(value: PetClass) {
+  setPetClass(value)
+  if (value === 'engineer') {
+    helperBodies.forEach((helperBody, index) => {
+      const x = clamp(position.value.x + (index === 0 ? -34 : 54), 8, bounds().right)
+      const y = ground() + 18
+      helperBody.setPosition(x, y)
+      helpers.value[index] = { x, y, mode: 'idle' }
+    })
+  }
+  say(classes.find(item => item.id === value)?.name ?? '')
+}
 function chooseMagePath(value: MagePath) { if (petStats.level < 2) return; setMagePath(value); say(value === 'fire' ? 'Путь огня.' : 'Путь воды.') }
 function chooseFurColor(value: PetFurColor) { setPetAppearance({ furColor: value }) }
 function chooseOutfit(value: PetOutfit) { setPetAppearance({ outfit: value }) }
@@ -413,6 +424,12 @@ function updateBattle(dt: number, now: number) {
 function startCompanion() {
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
   body.setPosition(position.value.x, position.value.y)
+  helperBodies.forEach((helperBody, index) => {
+    const x = clamp(position.value.x + (index === 0 ? -34 : 54), 8, bounds().right)
+    const y = ground() + 18
+    helperBody.setPosition(x, y)
+    helpers.value[index] = { x, y, mode: 'idle' }
+  })
   modeUntil = performance.now() + 1200
   if (!raf) raf = requestAnimationFrame(frame)
   if (!tickTimer) tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick); lastTick = now }, 60_000)
