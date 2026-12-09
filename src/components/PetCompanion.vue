@@ -26,6 +26,9 @@ const tints = [{ id: 'orange', label: 'Оранжевый', level: 1 }, { id: 'c
 type EnemyKind = 'null' | 'leak' | 'glitch'
 const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number } | null>(null)
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }]
+const spellShot = ref<{ x: number; y: number; dx: number; dy: number } | null>(null)
+let projectileTimer: ReturnType<typeof setTimeout> | undefined
+let rogueDashUntil = 0
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
 let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
@@ -140,6 +143,24 @@ function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
     say('!')
   }, delay)
 }
+function finishEnemy(current: NonNullable<typeof enemy.value>) {
+  if (current.hp > 0 || current.phase === 'defeated') return
+  current.phase = 'defeated'
+  spellShot.value = null
+  gainPetXp(18)
+  say('Победа.')
+  clearTimeout(combatTimer)
+  combatTimer = setTimeout(() => {
+    enemy.value = null
+    mode.value = 'idle'
+    scheduleEncounter(24000 + Math.random() * 30000)
+  }, 720)
+}
+function damageEnemy(current: NonNullable<typeof enemy.value>, amount: number) {
+  if (current.phase === 'defeated') return
+  current.hp = Math.max(0, current.hp - amount)
+  finishEnemy(current)
+}
 function updateBattle(dt: number, now: number) {
   const current = enemy.value
   if (!current) return
@@ -154,34 +175,77 @@ function updateBattle(dt: number, now: number) {
   const enemyCenter = current.x + 44
   const petCenter = position.value.x + size / 2
   const distance = enemyCenter - petCenter
-  if (Math.abs(distance) > 104) {
-    facingRight.value = distance > 0
-    mode.value = 'zoomies'
-    position.value.x = clamp(position.value.x + Math.sign(distance) * 250 * dt, 8, bounds().right)
-  } else {
-    facingRight.value = distance > 0
-    if (now >= current.nextAttackAt) {
-      const profile = getPetCombatProfile()
-      const critical = Math.random() < profile.criticalChance
-      current.hp = Math.max(0, current.hp - (critical ? profile.damage * profile.criticalDamage : profile.damage))
+  const direction = distance > 0 ? 1 : -1
+  const archetype = petStats.class
+
+  if (archetype === 'mage') {
+    // The mage keeps distance and casts instead of chasing into melee.
+    facingRight.value = direction > 0
+    const preferredRange = 190
+    if (Math.abs(distance) < preferredRange - 24) {
+      position.value.x = clamp(position.value.x - direction * 145 * dt, 8, bounds().right)
+      mode.value = 'walk'
+    } else if (Math.abs(distance) > preferredRange + 50) {
+      position.value.x = clamp(position.value.x + direction * 110 * dt, 8, bounds().right)
+      mode.value = 'walk'
+    } else if (now >= current.nextAttackAt && !spellShot.value) {
+      const startX = position.value.x + (facingRight.value ? 86 : 18)
+      const startY = position.value.y + 38
+      const endX = current.x + 44
+      const endY = Math.max(72, ground() + 28)
+      spellShot.value = { x: startX, y: startY, dx: endX - startX, dy: endY - startY }
       mode.value = 'attack'
-      modeUntil = now + 380
-      current.nextAttackAt = now + profile.interval
-      if (current.hp <= 0) {
-        current.phase = 'defeated'
-        gainPetXp(18)
-        say('Готово.')
-        clearTimeout(combatTimer)
-        combatTimer = setTimeout(() => {
-          enemy.value = null
-          mode.value = 'idle'
-          scheduleEncounter(24000 + Math.random() * 30000)
-        }, 720)
+      modeUntil = now + 420
+      current.nextAttackAt = now + 1050
+      clearTimeout(projectileTimer)
+      projectileTimer = setTimeout(() => {
+        if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, 2)
+        spellShot.value = null
+      }, 360)
+    }
+  } else if (archetype === 'rogue') {
+    // A rogue makes a short leap-dash, then strikes at close range.
+    facingRight.value = direction > 0
+    if (Math.abs(distance) > 90) {
+      mode.value = 'zoomies'
+      const step = Math.min(Math.abs(distance) - 78, 430 * dt)
+      position.value.x = clamp(position.value.x + direction * step, 8, bounds().right)
+      position.value.y = ground() - 26 * Math.sin(Math.min(1, step / Math.max(1, 430 * dt)) * Math.PI)
+      rogueDashUntil = now + 260
+    } else {
+      position.value.y = ground()
+      if (now >= current.nextAttackAt) {
+        mode.value = 'attack'
+        modeUntil = now + 320
+        damageEnemy(current, Math.random() < .28 ? 3 : 1)
+        current.nextAttackAt = now + 760
       }
-    } else if (now > modeUntil) {
-      mode.value = 'idle'
+    }
+  } else if (archetype === 'engineer') {
+    // The engineer holds position while two small helpers attack in turns.
+    facingRight.value = direction > 0
+    if (Math.abs(distance) > 230) {
+      position.value.x = clamp(position.value.x + direction * 100 * dt, 8, bounds().right)
+      mode.value = 'walk'
+    } else if (now >= current.nextAttackAt) {
+      mode.value = 'attack'
+      modeUntil = now + 260
+      damageEnemy(current, 2)
+      current.nextAttackAt = now + 900
+    }
+  } else {
+    // The guardian is deliberately a stationary front-line fighter.
+    facingRight.value = direction > 0
+    position.value.y = ground()
+    if (now >= current.nextAttackAt) {
+      mode.value = 'attack'
+      modeUntil = now + 420
+      damageEnemy(current, 3)
+      current.nextAttackAt = now + 1450
     }
   }
+  if (now > modeUntil && mode.value === 'attack') mode.value = 'idle'
+  if (archetype !== 'rogue' && position.value.y !== ground()) position.value.y = ground()
 }
 function startCompanion() {
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
@@ -192,7 +256,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); enemy.value = null; panelOpen.value = false }
+function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
@@ -207,6 +271,8 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :style="{ transform: enemyTransform }" />
+      <div v-if="spellShot" class="pet-spell-shot" :style="{ transform: `translate3d(${spellShot.x}px,${spellShot.y}px,0)`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div>
+      <div v-if="enemy && petStats.class === 'engineer'" class="pet-engineer-pals" :style="{ transform: `translate3d(${position.x - 15}px,${position.y + 45}px,0)` }"><PetSprite mode="attack" :facing-right="facingRight"/><PetSprite mode="attack" :facing-right="facingRight"/></div>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :look="petStats.equipment" />
@@ -253,6 +319,10 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 
 <style>
 .pet-companion{position:fixed;inset:0;z-index:44;pointer-events:none;overflow:clip}
+.pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
+.pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
+.pet-engineer-pals{position:absolute;left:0;top:0;z-index:2;display:flex;gap:46px;width:104px;height:58px;pointer-events:none}
+.pet-engineer-pals>div{width:42px;height:42px;filter:drop-shadow(0 3px 3px rgb(0 0 0/.15))}
 .pet-companion__character{position:absolute;top:0;left:0;width:104px;height:104px;padding:0;border:0;background:transparent;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;will-change:transform;transition:filter .2s}
 .pet-companion__character:active{cursor:grabbing}
 .pet-companion__character:focus-visible,.pet-companion__restore:focus-visible,.pet-companion__panel button:focus-visible{outline:2px solid #d9954e;outline-offset:4px}
@@ -311,6 +381,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__restore{position:fixed;left:18px;bottom:20px;z-index:44;width:42px;height:42px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);box-shadow:0 6px 24px rgb(0 0 0/.12);font-size:19px;cursor:pointer}
 .pet-panel-enter-active,.pet-panel-leave-active{transition:opacity .18s ease,transform .18s ease}
 .pet-panel-enter-from,.pet-panel-leave-to{opacity:0;transform:translateY(8px)}
+@keyframes pet-spell-flight{to{transform:translate3d(var(--spell-dx),var(--spell-dy),0) scale(.45);opacity:.2}}
 @keyframes pet-bubble-in{from{opacity:0;transform:translate(-50%,5px)}to{opacity:1;transform:translate(-50%,0)}}
 @media(max-width:640px){.pet-companion__panel{left:12px;bottom:12px;width:min(310px,calc(100vw - 24px))}.pet-companion__character{width:88px;height:88px}}
 @media(prefers-reduced-motion:reduce){.pet-companion__character,.pet-companion__panel,.pet-companion__track i{transition:none!important}.pet-panel-enter-active,.pet-panel-leave-active{transition:none}}
