@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PetSprite from './PetSprite.vue'
 import { feedPet, petPet, petStats, tickPet, togglePet } from '../composables/usePet'
 
@@ -18,6 +18,7 @@ let modeUntil = 0
 let tickTimer: ReturnType<typeof setInterval> | undefined
 let messageTimer: ReturnType<typeof setTimeout> | undefined
 let lastTick = Date.now()
+let visibilityHandler: (() => void) | undefined
 let drag: { pointerId: number; x: number; y: number; originX: number; originY: number; moved: boolean } | null = null
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
@@ -93,21 +94,36 @@ function onKeydown(event: KeyboardEvent) {
 }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
 
-onMounted(() => {
-  if (!petStats.enabled) return
+function startCompanion() {
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds()), y: ground() }
   modeUntil = performance.now() + 1600
-  if (!reducedMotion) raf = requestAnimationFrame(frame)
-  tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick); lastTick = now }, 60_000)
-  window.addEventListener('resize', resize)
-  document.addEventListener('visibilitychange', () => { lastFrame = 0; lastTick = Date.now() })
+  if (!reducedMotion && !raf) raf = requestAnimationFrame(frame)
+  if (!tickTimer) tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick); lastTick = now }, 60_000)
+  lastTick = Date.now()
   say('Привет! Я Кодик. Кликни, чтобы пообщаться 🐾')
+}
+function stopCompanion() {
+  cancelAnimationFrame(raf)
+  raf = 0
+  clearInterval(tickTimer)
+  tickTimer = undefined
+  panelOpen.value = false
+}
+watch(() => petStats.enabled, (enabled) => {
+  if (enabled) startCompanion()
+  else stopCompanion()
+})
+onMounted(() => {
+  window.addEventListener('resize', resize)
+  visibilityHandler = () => { lastFrame = 0; lastTick = Date.now() }
+  document.addEventListener('visibilitychange', visibilityHandler)
+  if (petStats.enabled) startCompanion()
 })
 onBeforeUnmount(() => {
-  cancelAnimationFrame(raf)
-  clearInterval(tickTimer)
+  stopCompanion()
   clearTimeout(messageTimer)
   window.removeEventListener('resize', resize)
+  if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler)
 })
 </script>
 
