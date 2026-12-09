@@ -11,8 +11,11 @@ const panelOpen = ref(false)
 const panel = ref<HTMLElement | null>(null)
 const panelPosition = ref<{ left: number; top: number } | null>(null)
 let panelDrag: { pointerId: number; x: number; y: number; left: number; top: number } | null = null
-const engineerStunt = ref<'slip' | 'pileup' | 'spin' | 'launch'>('slip')
+const engineerStunts = ['slip', 'pileup', 'spin', 'launch', 'pinball', 'tumble', 'stack', 'ricochet'] as const
+type EngineerStunt = typeof engineerStunts[number]
+const engineerStunt = ref<EngineerStunt>('slip')
 let nextEngineerStuntAt = 0
+let engineerStuntIndex = 0
 const message = ref('')
 const mode = ref<PetMode>('idle')
 const facingRight = ref(true)
@@ -179,7 +182,7 @@ function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
     const scaledHp = next.hp + Math.max(0, petStats.level - 1) * 11 + Math.floor(petStats.level * petStats.level * .7)
-    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]
+    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; engineerStuntIndex = 0; engineerStunt.value = engineerStunts[0]; nextEngineerStuntAt = performance.now() + 900
     say('!')
   }, delay)
 }
@@ -279,18 +282,29 @@ function updateBattle(dt: number, now: number) {
     facingRight.value = direction > 0
     if (Math.abs(distance) > 250) { position.value.x = clamp(position.value.x + direction * 75 * dt, 8, bounds().right); mode.value = 'walk' }
     else mode.value = 'idle'
-    const center = current.x + 44
-    const offsets = engineerStunt.value === 'pileup' ? [-8, 8] : engineerStunt.value === 'spin' ? [-22, 22] : engineerStunt.value === 'launch' ? [-52, 52] : [-34, 34]
-    helpers.value = helpers.value.map((helper, index) => ({
-      x: clamp(center + offsets[index] - 27, 8, bounds().right),
-      y: ground() + 20,
-      mode: engineerStunt.value === 'slip' ? 'thrown' as PetMode : engineerStunt.value === 'pileup' ? 'dizzy' as PetMode : engineerStunt.value === 'spin' ? 'zoomies' as PetMode : 'attack' as PetMode
-    }))
+    const midpoint = (petCenter + enemyCenter) / 2
+    const spread = clamp(Math.abs(distance) * .34, 58, 158)
+    const phaseTime = now / 1000
+    const stuntModes: PetMode[] = engineerStunt.value === 'slip' ? ['thrown', 'zoomies'] : engineerStunt.value === 'pileup' || engineerStunt.value === 'stack' ? ['dizzy', 'dizzy'] : engineerStunt.value === 'spin' || engineerStunt.value === 'pinball' ? ['zoomies', 'zoomies'] : engineerStunt.value === 'tumble' ? ['thrown', 'thrown'] : ['attack', 'attack']
+    helpers.value = helpers.value.map((helper, index) => {
+      const wave = phaseTime * (engineerStunt.value === 'spin' ? 8 : engineerStunt.value === 'pinball' || engineerStunt.value === 'ricochet' ? 5.5 : 2.8) + index * Math.PI
+      const amplitude = engineerStunt.value === 'pileup' || engineerStunt.value === 'stack' ? 34 : engineerStunt.value === 'launch' ? 118 : spread
+      const x = midpoint + Math.sin(wave) * amplitude + (index ? 28 : -28)
+      const bounce = Math.abs(Math.sin(wave * (engineerStunt.value === 'tumble' ? 1.8 : 1)))
+      const height = engineerStunt.value === 'launch' || engineerStunt.value === 'tumble' ? 82 : engineerStunt.value === 'pileup' || engineerStunt.value === 'stack' ? 48 : 25
+      return { x: clamp(x - 27, 8, bounds().right), y: ground() + 20 - bounce * height, mode: stuntModes[index] }
+    })
     if (now >= nextEngineerStuntAt) {
-      engineerStunt.value = engineerStunt.value === 'slip' ? 'pileup' : engineerStunt.value === 'pileup' ? 'spin' : engineerStunt.value === 'spin' ? 'launch' : 'slip'
-      nextEngineerStuntAt = now + (engineerStunt.value === 'launch' ? 760 : engineerStunt.value === 'pileup' ? 920 : 1150)
-      if (engineerStunt.value === 'launch') { damageEnemy(current, 12 + petStats.level * 3); say('КОТЯЧЬЯ КАТАПУЛЬТА!'); current.nextAttackAt = now + 1800 }
-      else if (engineerStunt.value === 'pileup') { damageEnemy(current, 3 + petStats.level); current.nextAttackAt = now + 700 }
+      engineerStuntIndex = (engineerStuntIndex + 1) % engineerStunts.length
+      engineerStunt.value = engineerStunts[engineerStuntIndex]
+      const durations = [900, 850, 1050, 780, 920, 1100, 880, 760]
+      nextEngineerStuntAt = now + durations[engineerStuntIndex]
+      const damage = [4, 7, 5, 14, 9, 6, 8, 12][engineerStuntIndex] + petStats.level * (engineerStuntIndex === 3 || engineerStuntIndex === 7 ? 3 : 1)
+      damageEnemy(current, damage)
+      if (engineerStunt.value === 'launch') say('КОТЯЧЬЯ КАТАПУЛЬТА!')
+      else if (engineerStunt.value === 'pinball') say('ПИН-БОЛЛ!')
+      else if (engineerStunt.value === 'ricochet') say('ОТСКОК!')
+      current.nextAttackAt = nextEngineerStuntAt
     }
   } else {
     // The guardian commits to an over-the-top shield-first shoulder charge.
@@ -408,11 +422,19 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-engineer-pal.is-pileup{animation:engineer-pileup .9s ease-in-out infinite alternate}
 .pet-engineer-pal.is-spin{animation:engineer-spin .48s linear infinite}
 .pet-engineer-pal.is-launch{animation:engineer-launch .72s cubic-bezier(.2,.8,.2,1) infinite alternate}
-.pet-engineer-pal.pal-1.is-pileup{z-index:3;animation-delay:.12s}
+.pet-engineer-pal.is-pinball{animation:engineer-pinball .55s ease-in-out infinite alternate}
+.pet-engineer-pal.is-tumble{animation:engineer-tumble .62s linear infinite}
+.pet-engineer-pal.is-stack{animation:engineer-stack .8s cubic-bezier(.2,.8,.2,1) infinite alternate}
+.pet-engineer-pal.is-ricochet{animation:engineer-ricochet .42s ease-in-out infinite alternate}
+.pet-engineer-pal.pal-1.is-pileup,.pet-engineer-pal.pal-1.is-stack{z-index:3;animation-delay:.12s}
 @keyframes engineer-slip{0%{transform:translate(-9px,0) rotate(-8deg)}35%{transform:translate(13px,3px) rotate(34deg)}100%{transform:translate(18px,0) rotate(58deg)}}
 @keyframes engineer-pileup{0%{transform:translateY(0) rotate(-5deg)}100%{transform:translateY(-21px) rotate(14deg)}}
 @keyframes engineer-spin{to{transform:rotate(720deg) scale(1.08)}}
 @keyframes engineer-launch{0%{transform:translateY(0) rotate(-18deg)}100%{transform:translateY(-48px) rotate(32deg) scale(.86)}}
+@keyframes engineer-pinball{0%{transform:translate(-28px,-8px) rotate(-35deg)}100%{transform:translate(28px,-34px) rotate(40deg)}}
+@keyframes engineer-tumble{to{transform:rotate(720deg) translateY(-18px)}}
+@keyframes engineer-stack{0%{transform:translateY(0) rotate(-12deg)}100%{transform:translateY(-36px) rotate(18deg) scale(.9)}}
+@keyframes engineer-ricochet{0%{transform:translate(-24px,-5px) rotate(-24deg)}100%{transform:translate(26px,-24px) rotate(28deg)}}
 .pet-engineer-pal .pet-art{width:54px;height:54px}
 .pet-companion__path-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .pet-companion__path-grid button{padding:9px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--foreground);font-size:11px;font-weight:650;cursor:pointer}
