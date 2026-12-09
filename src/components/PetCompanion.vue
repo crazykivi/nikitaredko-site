@@ -23,7 +23,9 @@ const facingRight = ref(true)
 const position = ref({ x: 24, y: 0 })
 const body = usePetBody()
 const helperBodies = [usePetBody(), usePetBody()]
-const helperAttackPhase: ('idle' | 'outbound' | 'returning')[] = ['idle', 'idle']
+const helperAttackPhase: ('idle' | 'outbound' | 'stunt' | 'returning')[] = ['idle', 'idle']
+const helperStuntStartedAt = [0, 0]
+const helperStuntUntil = [0, 0]
 let nextEngineerAttackAt = 0
 let nextEngineerHelperIndex = 0
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -41,6 +43,7 @@ const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targe
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 22 }, { kind: 'leak', hp: 30 }, { kind: 'glitch', hp: 38 }, { kind: 'crawler', hp: 34 }, { kind: 'buffer', hp: 48 }]
 const spellShot = ref<{ x: number; y: number; dx: number; dy: number; element: MagePath } | null>(null)
 const fireUltimate = ref(false)
+let nextFireUltimateAt = 0
 const fireUltimateShot = ref({ x: 0, y: 0, dx: 0, dy: 0 })
 const fireExplosion = ref(false)
 const fireExplosionPosition = ref({ x: 0, y: 0 })
@@ -108,22 +111,47 @@ function updateEngineerHelpers(dt: number, now: number) {
   helperBodies.forEach((helperBody, index) => {
     if (helperBody.active.value) {
       helperBody.step(dt, { ...bounds(), floor: ground() + 50, right: Math.max(8, window.innerWidth - 62) }, now)
-      helpers.value[index] = { x: helperBody.position.x, y: helperBody.position.y, mode: 'thrown' }
-      if (helperAttackPhase[index] === 'outbound' && enemy.value && enemy.value.phase !== 'defeated') {
+      const phase = helperAttackPhase[index]
+      if (phase === 'outbound' && enemy.value && enemy.value.phase !== 'defeated') {
         const direction = enemy.value.x + 44 > helperBody.position.x ? 1 : -1
         const reachedEnemy = direction > 0 ? helperBody.position.x >= enemy.value.x - 18 : helperBody.position.x <= enemy.value.x + 72
         if (reachedEnemy) {
           damageEnemy(enemy.value, 7 + petStats.level * 2)
-          helperAttackPhase[index] = 'returning'
-          helperBody.velocity.x = -direction * 500
-          helperBody.velocity.y = -250
-          helpers.value[index].mode = 'attack'
+          helperAttackPhase[index] = 'stunt'
+          helperStuntStartedAt[index] = now
+          helperStuntUntil[index] = now + 1050
+          nextEngineerAttackAt = now + 280
+          const partner = 1 - index
+          if (helperAttackPhase[partner] === 'stunt') {
+            helperStuntStartedAt[partner] = now
+            helperStuntUntil[partner] = now + 1050
+            damageEnemy(enemy.value, 9 + petStats.level * 2)
+            say('КОМБО!')
+          }
         }
+      }
+      if (helperAttackPhase[index] === 'stunt' && enemy.value && enemy.value.phase !== 'defeated') {
+        const elapsed = (now - helperStuntStartedAt[index]) / 1000
+        const angle = elapsed * 10.5 + index * Math.PI
+        const radius = 48 + Math.sin(elapsed * 19) * 9
+        helperBody.position.x = clamp(enemy.value.x + 44 + Math.cos(angle) * radius - 30, 8, bounds().right)
+        helperBody.position.y = ground() + 28 + Math.sin(angle) * 24
+        helperBody.velocity.x = 0
+        helperBody.velocity.y = 0
+        helperBody.rotation.value += dt * (index === 0 ? 1080 : -1080)
+        helpers.value[index] = { x: helperBody.position.x, y: helperBody.position.y, mode: 'attack' }
+        if (now >= helperStuntUntil[index]) {
+          helperAttackPhase[index] = 'returning'
+          const towardOwner = position.value.x + 52 > helperBody.position.x ? 1 : -1
+          helperBody.launch(towardOwner * 440, -280)
+        }
+      } else {
+        helpers.value[index] = { x: helperBody.position.x, y: helperBody.position.y, mode: phase === 'returning' ? 'zoomies' : 'thrown' }
       }
       if (!helperBody.active.value) {
         helpers.value[index].mode = 'landing'
         helperAttackPhase[index] = 'idle'
-        nextEngineerAttackAt = now + 650
+        nextEngineerAttackAt = now + 420
       }
       return
     }
@@ -251,6 +279,7 @@ function finishEnemy(current: NonNullable<typeof enemy.value>) {
   if (current.hp > 0 || current.phase === 'defeated') return
   current.phase = 'defeated'
   spellShot.value = null
+  fireUltimate.value = false
   gainPetXp(18)
   say('Победа.')
   clearTimeout(combatTimer)
@@ -310,14 +339,14 @@ function updateBattle(dt: number, now: number) {
         spellShot.value = null
       }, 360)
     }
-    if (petStats.magePath === 'fire' && petStats.level >= 8 && current.phase === 'engage' && now >= current.nextAttackAt + 700 && !fireUltimate.value) {
+    if (petStats.magePath === 'fire' && petStats.level >= 8 && current.phase === 'engage' && now >= nextFireUltimateAt && !fireUltimate.value) {
       const startX = position.value.x + (facingRight.value ? 78 : 26)
       const startY = position.value.y + 24
       const targetX = current.x + 44
       const targetY = ground() + 28
       fireUltimateShot.value = { x: startX, y: startY, dx: targetX - startX, dy: targetY - startY }
       fireExplosionPosition.value = { x: targetX, y: targetY + 2 }
-      fireUltimate.value = true; fireExplosion.value = false; mode.value = 'cast'; modeUntil = now + 1350; say('Сейчас будет жарко.'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
+      fireUltimate.value = true; fireExplosion.value = false; mode.value = 'cast'; modeUntil = now + 1350; say('Сейчас будет жарко.'); nextFireUltimateAt = now + 9000; current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
       projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 1350)
     }
   } else if (archetype === 'rogue') {
@@ -343,9 +372,9 @@ function updateBattle(dt: number, now: number) {
     facingRight.value = direction > 0
     position.value.y = ground()
     mode.value = 'idle'
-    if (now >= nextEngineerAttackAt && helperAttackPhase.every(phase => phase === 'idle') && helperBodies.every(helperBody => !helperBody.active.value)) {
-      const readyIndex = nextEngineerHelperIndex
-      nextEngineerHelperIndex = (nextEngineerHelperIndex + 1) % helperBodies.length
+    if (now >= nextEngineerAttackAt && !helperAttackPhase.includes('outbound') && helperAttackPhase.some(phase => phase === 'idle')) {
+      const readyIndex = helperAttackPhase.findIndex(phase => phase === 'idle')
+      nextEngineerHelperIndex = (readyIndex + 1) % helperBodies.length
       if (readyIndex >= 0) {
         const helperBody = helperBodies[readyIndex]
         const helper = helpers.value[readyIndex]
@@ -354,7 +383,7 @@ function updateBattle(dt: number, now: number) {
         helperAttackPhase[readyIndex] = 'outbound'
         helpers.value[readyIndex] = { ...helper, mode: 'zoomies' }
         nextEngineerAttackAt = now + 1450
-        say(readyIndex === 0 ? 'ПЕРВЫЙ ПОШЁЛ!' : 'СМЕНА!')
+        say(helperAttackPhase[1 - readyIndex] === 'stunt' ? 'ДВОЙНОЙ ЗАМЕС!' : readyIndex === 0 ? 'ПЕРВЫЙ ПОШЁЛ!' : 'СМЕНА!')
       } else {
         nextEngineerAttackAt = now + 220
       }
@@ -381,6 +410,9 @@ function updateBattle(dt: number, now: number) {
   if (archetype !== 'rogue' && position.value.y !== ground()) position.value.y = ground()
 }
 function startCompanion() {
+  nextFireUltimateAt = performance.now() + 4200
+  nextEngineerAttackAt = 0
+  helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
   body.setPosition(position.value.x, position.value.y)
   helperBodies.forEach((helperBody, index) => {
@@ -395,7 +427,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
