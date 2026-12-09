@@ -8,6 +8,8 @@ import { feedPet, gainPetXp, petPet, petStats, setMagePath, setPetAppearance, se
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
 const panelOpen = ref(false)
+const isDev = import.meta.env.DEV
+const devPanelOpen = ref(false)
 const panel = ref<HTMLElement | null>(null)
 const panelPosition = ref<{ left: number; top: number } | null>(null)
 let panelDrag: { pointerId: number; x: number; y: number; left: number; top: number } | null = null
@@ -450,20 +452,57 @@ function chooseClass(value: PetClass) {
 function chooseMagePath(value: MagePath) { if (petStats.level < 2) return; setMagePath(value); say(value === 'fire' ? 'Путь огня.' : 'Путь воды.') }
 function chooseFurColor(value: PetFurColor) { setPetAppearance({ furColor: value }) }
 function chooseOutfit(value: PetOutfit) { setPetAppearance({ outfit: value }) }
+function devSetEnergy(value: number) { if (!isDev) return; petStats.energy = clamp(value) }
+function devStartEncounter(kind?: EnemyKind) {
+  if (!isDev) return
+  if (enemy.value) {
+    clearTimeout(combatTimer)
+    if (combatTrial.value) { clearTimeout(combatTrialTimer); combatTrial.value = null }
+    enemy.value = null
+    resetCombatMotion()
+  }
+  spawnEnemy(kind)
+}
+function devStartTrial() {
+  if (!isDev) return
+  if (!enemy.value) spawnEnemy()
+  if (enemy.value) { petStats.energy = 0; startCombatTrial() }
+}
+function devStopBattle() {
+  if (!isDev) return
+  clearTimeout(combatTimer)
+  clearTimeout(combatTrialTimer)
+  combatTrial.value = null
+  enemy.value = null
+  petStats.energy = Math.max(petStats.energy, 1)
+  resetCombatMotion()
+  scheduleEncounter()
+}
+function spawnEnemy(kind?: EnemyKind) {
+  if (!petStats.enabled || enemy.value) return false
+  clearTimeout(encounterTimer)
+  const next = kind ? enemies.find(item => item.kind === kind) ?? enemies[0] : enemies[Math.floor(Math.random() * enemies.length)]
+  const fromRight = Math.random() > .5
+  const direction = fromRight ? -1 : 1
+  const targetX = fromRight
+    ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
+    : clamp(position.value.x - 86, 12, window.innerWidth - 104)
+  const scaledHp = next.hp + Math.max(0, petStats.level - 1) * 11 + Math.floor(petStats.level * petStats.level * .7)
+  enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false, lifted: false, psiTargetX: targetX, psiNextMoveAt: performance.now() + 700 }
+  helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]
+  banditStuntIndex = 0
+  banditStunt.value = banditStunts[0]
+  banditStuntStartedAt = performance.now()
+  nextBanditStuntAt = banditStuntStartedAt + 900
+  say('!')
+  return true
+}
 function scheduleEncounter(delay = 90000 + Math.random() * 60000) {
   clearTimeout(encounterTimer)
   if (!petStats.enabled) return
   encounterTimer = setTimeout(() => {
     if (!petStats.enabled || document.hidden) return
-    const next = enemies[Math.floor(Math.random() * enemies.length)]
-    const fromRight = Math.random() > .5
-    const direction = fromRight ? -1 : 1
-    const targetX = fromRight
-      ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
-      : clamp(position.value.x - 86, 12, window.innerWidth - 104)
-    const scaledHp = next.hp + Math.max(0, petStats.level - 1) * 11 + Math.floor(petStats.level * petStats.level * .7)
-    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false, lifted: false, psiTargetX: targetX, psiNextMoveAt: performance.now() + 700 }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; banditStuntIndex = 0; banditStunt.value = banditStunts[0]; banditStuntStartedAt = performance.now(); nextBanditStuntAt = banditStuntStartedAt + 900
-    say('!')
+    spawnEnemy()
   }, delay)
 }
 function resetCombatMotion() {
@@ -775,6 +814,17 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
             </template>
             <div v-else class="pet-companion__unlock"><b>{{ classes.find(item => item.id === petStats.class)?.name }}:</b> {{ petStats.class === 'guardian' ? 'Усиление брони и тяжёлых ответных ударов' : petStats.class === 'psionic' ? (petStats.level >= 8 ? 'Абсолютный хаос — шквал булыжников и психотекста' : 'Парит над ареной и атакует издалека камнями, ветками и буквальными текстовыми снарядами; на 8 уровне — Абсолютный хаос') : 'Два автономных котёнка из банды, скорость и сила атак растут с уровнем' }}</div>
           </div>
+          <section v-if="isDev" class="pet-dev">
+            <button type="button" class="pet-dev__toggle" @click="devPanelOpen = !devPanelOpen"><span>⚙</span> Инструменты разработчика <b>{{ devPanelOpen ? '−' : '+' }}</b></button>
+            <div v-if="devPanelOpen" class="pet-dev__body">
+              <div class="pet-dev__status"><span>Режим: {{ mode }}</span><span>Бой: {{ enemy ? enemy.phase : 'нет' }}</span><span>Энергия: {{ Math.round(petStats.energy) }}%</span></div>
+              <div class="pet-dev__label">Энергия</div>
+              <div class="pet-dev__buttons"><button type="button" @click="devSetEnergy(0)">0%</button><button type="button" @click="devSetEnergy(25)">25%</button><button type="button" @click="devSetEnergy(50)">50%</button><button type="button" @click="devSetEnergy(100)">100%</button></div>
+              <div class="pet-dev__label">Сражения</div>
+              <div class="pet-dev__buttons"><button type="button" @click="devStartEncounter()">Случайный враг</button><button type="button" @click="devStartTrial()">Испытание</button><button type="button" @click="devStopBattle()">Завершить бой</button></div>
+              <div class="pet-dev__buttons pet-dev__enemies"><button v-for="item in enemies" :key="item.kind" type="button" @click="devStartEncounter(item.kind)">{{ item.kind }}</button></div>
+            </div>
+          </section>
           <footer class="pet-companion__footer"><span>{{ petStats.xp % 60 }}/60 XP до следующего уровня</span><button type="button" @click="onHide">Спрятать котика</button></footer>
         </section>
       </Transition>
@@ -900,6 +950,15 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 @keyframes bandit-pal-chaos{0%{transform:scale(1,.82) skewX(-12deg)}35%{transform:scale(.82,1.18) skewX(15deg)}70%{transform:scale(1.18,.78) skewX(-18deg)}100%{transform:scale(.9,1.12) skewX(12deg)}}
 .pet-companion__footer button{border:0;background:transparent;color:var(--muted);font-size:10px;cursor:pointer}
 .pet-companion__footer button:hover{color:var(--foreground)}
+.pet-dev{margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);pointer-events:auto}
+.pet-dev__toggle{display:flex;align-items:center;gap:7px;width:100%;padding:5px 0;border:0;background:transparent;color:var(--muted);font-size:10px;text-align:left;cursor:pointer}
+.pet-dev__toggle span{color:#d9954e}.pet-dev__toggle b{margin-left:auto;font-size:14px}
+.pet-dev__body{display:grid;gap:8px;margin-top:8px;padding:9px;border:1px solid rgb(217 149 78/.35);border-radius:9px;background:color-mix(in srgb,var(--foreground) 3%,transparent)}
+.pet-dev__status{display:flex;flex-wrap:wrap;gap:5px 10px;color:var(--muted);font-size:9px}
+.pet-dev__label{color:var(--muted);font-size:9px;font-weight:700}
+.pet-dev__buttons{display:flex;flex-wrap:wrap;gap:5px}
+.pet-dev__buttons button{padding:5px 7px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:var(--foreground);font-size:9px;cursor:pointer}
+.pet-dev__buttons button:hover{border-color:#d9954e}
 .pet-companion__restore{position:fixed;left:18px;bottom:20px;z-index:44;width:42px;height:42px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);box-shadow:0 6px 24px rgb(0 0 0/.12);font-size:19px;cursor:pointer}
 .pet-panel-enter-active,.pet-panel-leave-active{transition:opacity .18s ease,transform .18s ease}
 .pet-panel-enter-from,.pet-panel-leave-to{opacity:0;transform:translateY(8px)}
