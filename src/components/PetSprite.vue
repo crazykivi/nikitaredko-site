@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CSSProperties } from 'vue'
+import { computed, type CSSProperties } from 'vue'
 
 export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
@@ -9,10 +9,10 @@ const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; s
   speed: 1,
   face: 'neutral'
 })
-const style: CSSProperties = {
+const style = computed<CSSProperties>(() => ({
   transform: 'scaleX(var(--pet-direction, 1))',
   '--pet-speed': String(Math.max(.35, Math.min(2.5, props.speed)))
-} as CSSProperties
+} as CSSProperties))
 </script>
 
 <template>
