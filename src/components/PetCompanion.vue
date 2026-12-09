@@ -338,7 +338,6 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__progression{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .pet-companion__progression p,.pet-companion__unlock{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
 .pet-companion__unlock{padding:9px;border-radius:9px;background:color-mix(in srgb,var(--foreground) 5%,transparent)}
-.pet-companion__skill-points{font-variant-numeric:tabular-nums}
 .pet-spell-shot.is-fire i{border-color:#ffe2a6;background:radial-gradient(circle,#fff8d8 0 12%,#ffb347 35%,#e94d27 75%);box-shadow:0 0 18px #ff692e}
 .pet-spell-shot.is-water i{border-color:#e1fbff;background:radial-gradient(circle,#fff 0 15%,#9eeaff 38%,#388bd5 78%);box-shadow:0 0 18px #58caff}
 .pet-fire-ultimate{position:absolute;left:50%;top:24%;transform:translateX(-50%);z-index:5;display:grid;justify-items:center;gap:12px;color:#ffcf91;font:800 13px/1 Inter,system-ui,sans-serif;letter-spacing:.2em;text-shadow:0 2px 12px #f50}
