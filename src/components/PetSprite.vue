@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, type CSSProperties } from 'vue'
 
-export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend'
+export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
 export type PetLook = { hat: 'none' | 'beanie' | 'wizard' | 'helmet'; weapon: 'none' | 'sword' | 'staff' | 'wrench'; tint: 'orange' | 'cream' | 'mint' | 'violet' }
 
@@ -134,6 +134,7 @@ const style = computed<CSSProperties>(() => ({
 .pet-art--happy .cat-head{animation:cat-happy calc(.45s / var(--speed)) ease-in-out 3}
 .pet-art--attack .cat-head{animation:cat-happy calc(.22s / var(--speed)) ease-in-out 2}
 .pet-art--defend .cat-body{animation:sit-breathe calc(1.2s / var(--speed)) ease-in-out infinite}
+.pet-art--cast .cat-head{animation:cat-happy calc(.32s / var(--speed)) ease-in-out 2}
 .pet-art--defend .cat-shield{transform-origin:43px 96px;animation:shield-guard .8s ease-in-out infinite alternate}
 .pet-art--attack .leg-front-right{animation:play-paw calc(.35s / var(--speed)) ease-in-out 2}
 .pet-art--happy .pet-sparkles{opacity:1;animation:sparkle calc(1.2s / var(--speed)) ease-in-out infinite}
