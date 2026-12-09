@@ -118,6 +118,8 @@ function updateEngineerHelpers(dt: number, now: number) {
         if (reachedEnemy) {
           damageEnemy(enemy.value, 7 + petStats.level * 2)
           helperAttackPhase[index] = 'stunt'
+          helperBody.active.value = true
+          helperBody.airborne.value = true
           helperStuntStartedAt[index] = now
           helperStuntUntil[index] = now + 1050
           nextEngineerAttackAt = now + 280
@@ -131,6 +133,8 @@ function updateEngineerHelpers(dt: number, now: number) {
         }
       }
       if (helperAttackPhase[index] === 'stunt' && enemy.value && enemy.value.phase !== 'defeated') {
+        helperBody.active.value = true
+        helperBody.airborne.value = true
         const elapsed = (now - helperStuntStartedAt[index]) / 1000
         const angle = elapsed * 10.5 + index * Math.PI
         const radius = 48 + Math.sin(elapsed * 19) * 9
