@@ -103,7 +103,7 @@ function endCombatTrial(success: boolean) {
     if (current) {
       current.phase = 'defeated'
       clearTimeout(combatTimer)
-      combatTimer = setTimeout(() => { enemy.value = null; scheduleEncounter(32000 + Math.random() * 18000) }, 1600)
+      combatTimer = setTimeout(() => { enemy.value = null; resetCombatMotion(); scheduleEncounter(32000 + Math.random() * 18000) }, 1600)
     }
   }
 }
@@ -247,7 +247,7 @@ const bounds = () => ({ left: 8, right: Math.max(8, window.innerWidth - size - 8
 function say(text: string) { message.value = text; clearTimeout(messageTimer); messageTimer = setTimeout(() => { message.value = '' }, 2600) }
 function chooseMode(now: number) {
   const roll = Math.random()
-  if (petStats.energy < 16) { mode.value = 'sleep'; modeUntil = now + 9000; return }
+  if (petStats.energy < 100) { mode.value = 'sleep'; modeUntil = now + 6500; return }
   if (roll < .24) { mode.value = 'walk'; facingRight.value = Math.random() > .5; modeUntil = now + 3000 + Math.random() * 2500 }
   else if (roll < .36) { mode.value = 'zoomies'; facingRight.value = Math.random() > .5; modeUntil = now + 1600 + Math.random() * 1400 }
   else if (roll < .48) { mode.value = 'sleep'; modeUntil = now + 4500 + Math.random() * 2500 }
@@ -337,6 +337,7 @@ function updateBanditHelpers(dt: number, now: number) {
         helpers.value[index] = { x: helperBody.position.x, y: helperBody.position.y, mode: phase === 'returning' ? 'zoomies' : 'thrown' }
       }
       if (!helperBody.active.value) {
+        helperSpin.value[index] = 0
         helpers.value[index].mode = 'landing'
         helperAttackPhase[index] = 'idle'
         nextBanditAttackAt = now + 420
@@ -465,6 +466,28 @@ function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
     say('!')
   }, delay)
 }
+function resetCombatMotion() {
+  psiFlight.value = false
+  psiNextFlightTargetAt = 0
+  psiFlightTarget = { x: position.value.x, y: ground() }
+  psiEnemyOffset = 0
+  psiEnemyDashUntil = 0
+  psiEnemyNextDashAt = 0
+  body.rotation.value = 0
+  if (!body.active.value) {
+    position.value.y = ground()
+    body.setPosition(position.value.x, position.value.y)
+  }
+  helperBodies.forEach((helperBody, index) => {
+    if (helperBody.active.value) return
+    const x = clamp(position.value.x + (index === 0 ? -34 : 54), 8, bounds().right)
+    const y = ground() + 50
+    helperBody.setPosition(x, y)
+    helpers.value[index] = { x, y, mode: 'idle' }
+    helperSpin.value[index] = 0
+    helperAttackPhase[index] = 'idle'
+  })
+}
 function finishEnemy(current: NonNullable<typeof enemy.value>) {
   if (current.hp > 0 || current.phase === 'defeated') return
   current.phase = 'defeated'
@@ -473,12 +496,15 @@ function finishEnemy(current: NonNullable<typeof enemy.value>) {
   current.lifted = false
   psiShield.value = false
   psiUltimate.value = false
+  psiFlight.value = false
+  body.rotation.value = 0
   gainPetXp(18)
   say('Победа.')
   clearTimeout(combatTimer)
   combatTimer = setTimeout(() => {
     enemy.value = null
-    mode.value = 'idle'
+    resetCombatMotion()
+    mode.value = body.active.value ? 'thrown' : 'idle'
     scheduleEncounter(24000 + Math.random() * 30000)
   }, 720)
 }
