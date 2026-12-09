@@ -23,7 +23,7 @@ const classes = [
 const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды замедляют врагов, а с 4 уровня замораживают их.' }] as const
 const fireUltimateReady = computed(() => petStats.class === 'mage' && petStats.magePath === 'fire' && petStats.level >= 8)
 type EnemyKind = 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'
-const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number } | null>(null)
+const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number; frozen: boolean } | null>(null)
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }, { kind: 'crawler', hp: 4 }, { kind: 'buffer', hp: 9 }]
 const spellShot = ref<{ x: number; y: number; dx: number; dy: number; element: MagePath } | null>(null)
 const fireUltimate = ref(false)
@@ -139,7 +139,7 @@ function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
     const targetX = fromRight
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
-    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900 }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22 }, { x: position.value.x + 55, y: ground() + 22 }]
+    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22 }, { x: position.value.x + 55, y: ground() + 22 }]
     say('!')
   }, delay)
 }
@@ -200,7 +200,7 @@ function updateBattle(dt: number, now: number) {
       current.nextAttackAt = now + 1050
       clearTimeout(projectileTimer)
       projectileTimer = setTimeout(() => {
-        if (enemy.value === current && current.phase !== 'defeated') { damageEnemy(current, petStats.magePath === 'fire' ? 2 + Math.floor((petStats.level - 1) / 3) : 1 + Math.floor((petStats.level - 1) / 4)); if (petStats.magePath === 'water' && petStats.level >= 4) current.nextAttackAt += 700 }
+        if (enemy.value === current && current.phase !== 'defeated') { damageEnemy(current, petStats.magePath === 'fire' ? 2 + Math.floor((petStats.level - 1) / 3) : 1 + Math.floor((petStats.level - 1) / 4)); if (petStats.magePath === 'water' && petStats.level >= 4) { current.frozen = true; current.nextAttackAt += 1600; setTimeout(() => { if (enemy.value === current) current.frozen = false }, 1600) } }
         spellShot.value = null
       }, 360)
     }
@@ -270,8 +270,8 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 <template>
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
-      <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :style="{ transform: enemyTransform }" />
-      <div v-if="spellShot" class="pet-spell-shot" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div>
+      <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
+      <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate"><span>ULTIMATE</span><i /></div>
       <template v-if="enemy && petStats.class === 'engineer'">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite mode="zoomies" pet-class="engineer" :level="petStats.level" />
@@ -343,6 +343,11 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__progression p,.pet-companion__unlock,.pet-companion__skill-points{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
 .pet-companion__unlock{padding:9px;border-radius:9px;background:color-mix(in srgb,var(--foreground) 5%,transparent)}
 .pet-companion__skill-points{font-variant-numeric:tabular-nums}
+.pet-spell-shot.is-fire i{border-color:#ffe2a6;background:radial-gradient(circle,#fff8d8 0 12%,#ffb347 35%,#e94d27 75%);box-shadow:0 0 18px #ff692e}
+.pet-spell-shot.is-water i{border-color:#e1fbff;background:radial-gradient(circle,#fff 0 15%,#9eeaff 38%,#388bd5 78%);box-shadow:0 0 18px #58caff}
+.pet-fire-ultimate{position:absolute;left:50%;top:24%;transform:translateX(-50%);z-index:5;display:grid;justify-items:center;gap:12px;color:#ffcf91;font:800 13px/1 Inter,system-ui,sans-serif;letter-spacing:.2em;text-shadow:0 2px 12px #f50}
+.pet-fire-ultimate i{width:90px;height:90px;border-radius:50%;background:radial-gradient(circle,#fff8d8 0 8%,#ffbd50 22%,#ed5428 48%,transparent 72%);box-shadow:0 0 35px #f60;animation:fire-charge 2.8s ease-in-out infinite alternate}
+@keyframes fire-charge{to{transform:scale(1.35);filter:brightness(1.5)}}
 .pet-companion__character{position:absolute;top:0;left:0;width:104px;height:104px;padding:0;border:0;background:transparent;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;will-change:transform;transition:filter .2s}
 .pet-companion__character:active{cursor:grabbing}
 .pet-companion__character:focus-visible,.pet-companion__restore:focus-visible,.pet-companion__panel button:focus-visible{outline:2px solid #d9954e;outline-offset:4px}
