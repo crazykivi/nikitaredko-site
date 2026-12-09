@@ -11,12 +11,12 @@ const panelOpen = ref(false)
 const panel = ref<HTMLElement | null>(null)
 const panelPosition = ref<{ left: number; top: number } | null>(null)
 let panelDrag: { pointerId: number; x: number; y: number; left: number; top: number } | null = null
-const engineerStunts = ['slip', 'pileup', 'spin', 'launch', 'pinball', 'tumble', 'stack', 'ricochet'] as const
-type EngineerStunt = typeof engineerStunts[number]
-const engineerStunt = ref<EngineerStunt>('slip')
-let nextEngineerStuntAt = 0
-let engineerStuntStartedAt = 0
-let engineerStuntIndex = 0
+const banditStunts = ['slip', 'pileup', 'spin', 'launch', 'pinball', 'tumble', 'stack', 'ricochet'] as const
+type BanditStunt = typeof banditStunts[number]
+const banditStunt = ref<BanditStunt>('slip')
+let nextBanditStuntAt = 0
+let banditStuntStartedAt = 0
+let banditStuntIndex = 0
 const message = ref('')
 const mode = ref<PetMode>('idle')
 const facingRight = ref(true)
@@ -27,14 +27,14 @@ const helperAttackPhase: ('idle' | 'outbound' | 'stunt' | 'returning')[] = ['idl
 const helperStuntStartedAt = [0, 0]
 const helperStuntUntil = [0, 0]
 const helperSpin = ref([0, 0])
-let nextEngineerAttackAt = 0
-let nextEngineerHelperIndex = 0
+let nextBanditAttackAt = 0
+let nextBanditHelperIndex = 0
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const classes = [
   { id: 'guardian', name: 'Страж', icon: 'Щ', detail: 'Держит позицию и наносит тяжёлые удары' },
   { id: 'mage', name: 'Маг', icon: '✧', detail: 'Держит дистанцию и стреляет заклинаниями' },
   { id: 'rogue', name: 'Разбойник', icon: '↗', detail: 'Прыгает к цели и наносит быстрые удары' },
-  { id: 'engineer', name: 'Инженер', icon: '⚙', detail: 'Вызывает двух мини-котят-помощников' }
+  { id: 'bandit', name: 'Бандит', icon: '✦', detail: 'Вызывает двух двух котят из своей банды' }
 ] as const
 const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды, а с 4 уровня — короткая заморозка цели.' }] as const
 const furColors: { id: PetFurColor; name: string; color: string }[] = [{ id: 'cream', name: 'Кремовый', color: '#e8cba6' }, { id: 'ginger', name: 'Рыжий', color: '#df9254' }, { id: 'gray', name: 'Серый', color: '#9baab4' }, { id: 'black', name: 'Тёмный', color: '#555663' }, { id: 'lavender', name: 'Лавандовый', color: '#c4a9df' }, { id: 'mint', name: 'Мятный', color: '#91bca1' }]
@@ -103,11 +103,11 @@ function frame(now: number) {
     if (mode.value === 'landing' && now > modeUntil) mode.value = 'idle'
     if (mode.value === 'exhausted' && now > modeUntil) mode.value = 'sit'
   }
-  if (!drag) updateEngineerHelpers(dt, now)
+  if (!drag) updateBanditHelpers(dt, now)
   raf = requestAnimationFrame(frame)
 }
-function updateEngineerHelpers(dt: number, now: number) {
-  if (petStats.class !== 'engineer') return
+function updateBanditHelpers(dt: number, now: number) {
+  if (petStats.class !== 'bandit') return
   const offsets = [-34, 54]
   helperBodies.forEach((helperBody, index) => {
     if (helperBody.active.value) {
@@ -125,7 +125,7 @@ function updateEngineerHelpers(dt: number, now: number) {
           helperBody.airborne.value = true
           helperStuntStartedAt[index] = now
           helperStuntUntil[index] = now + 1050
-          nextEngineerAttackAt = now + 280
+          nextBanditAttackAt = now + 280
           const partner = 1 - index
           if (helperAttackPhase[partner] === 'stunt') {
             helperStuntStartedAt[partner] = now
@@ -160,7 +160,7 @@ function updateEngineerHelpers(dt: number, now: number) {
       if (!helperBody.active.value) {
         helpers.value[index].mode = 'landing'
         helperAttackPhase[index] = 'idle'
-        nextEngineerAttackAt = now + 420
+        nextBanditAttackAt = now + 420
       }
       return
     }
@@ -170,7 +170,8 @@ function updateEngineerHelpers(dt: number, now: number) {
     const blend = Math.min(1, dt * (enemy.value ? 8 : 5.5))
     const x = current.x + (targetX - current.x) * blend
     const y = current.y + (targetY - current.y) * blend
-    helpers.value[index] = { x, y, mode: Math.abs(targetX - x) > 13 ? 'walk' : 'idle' }
+    const ownerIsMoving = mode.value === 'walk' || mode.value === 'zoomies'
+    helpers.value[index] = { x, y, mode: ownerIsMoving ? 'walk' : Math.abs(targetX - x) > 13 ? 'walk' : 'idle' }
     helperBody.setPosition(x, y)
     helperAttackPhase[index] = 'idle'
   })
@@ -212,7 +213,7 @@ function onPointerUp(event: PointerEvent) {
       land: () => { if (mode.value !== 'dizzy') mode.value = 'landing'; modeUntil = performance.now() + 420 }
     })
     body.launch(vx, vy)
-    if (petStats.class === 'engineer') {
+    if (petStats.class === 'bandit') {
       helperBodies.forEach((helperBody, index) => {
         const spread = index === 0 ? -1 : 1
         helperBody.setPosition(position.value.x + (index === 0 ? -34 : 54), position.value.y + 10)
@@ -255,7 +256,7 @@ function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.ke
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
 function chooseClass(value: PetClass) {
   setPetClass(value)
-  if (value === 'engineer') {
+  if (value === 'bandit') {
     helperBodies.forEach((helperBody, index) => {
       const x = clamp(position.value.x + (index === 0 ? -34 : 54), 8, bounds().right)
       const y = ground() + 50
@@ -280,7 +281,7 @@ function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
     const scaledHp = next.hp + Math.max(0, petStats.level - 1) * 11 + Math.floor(petStats.level * petStats.level * .7)
-    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; engineerStuntIndex = 0; engineerStunt.value = engineerStunts[0]; engineerStuntStartedAt = performance.now(); nextEngineerStuntAt = engineerStuntStartedAt + 900
+    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; banditStuntIndex = 0; banditStunt.value = banditStunts[0]; banditStuntStartedAt = performance.now(); nextBanditStuntAt = banditStuntStartedAt + 900
     say('!')
   }, delay)
 }
@@ -377,13 +378,13 @@ function updateBattle(dt: number, now: number) {
         current.nextAttackAt = now + 680
       }
     }
-  } else if (archetype === 'engineer') {
+  } else if (archetype === 'bandit') {
     facingRight.value = direction > 0
     position.value.y = ground()
     mode.value = 'idle'
-    if (now >= nextEngineerAttackAt && !helperAttackPhase.includes('outbound') && helperAttackPhase.some(phase => phase === 'idle')) {
+    if (now >= nextBanditAttackAt && !helperAttackPhase.includes('outbound') && helperAttackPhase.some(phase => phase === 'idle')) {
       const readyIndex = helperAttackPhase.findIndex(phase => phase === 'idle')
-      nextEngineerHelperIndex = (readyIndex + 1) % helperBodies.length
+      nextBanditHelperIndex = (readyIndex + 1) % helperBodies.length
       if (readyIndex >= 0) {
         const helperBody = helperBodies[readyIndex]
         const helper = helpers.value[readyIndex]
@@ -391,10 +392,10 @@ function updateBattle(dt: number, now: number) {
         helperBody.launch(direction * 690, -310)
         helperAttackPhase[readyIndex] = 'outbound'
         helpers.value[readyIndex] = { ...helper, mode: 'zoomies' }
-        nextEngineerAttackAt = now + 1450
+        nextBanditAttackAt = now + 1450
         say(helperAttackPhase[1 - readyIndex] === 'stunt' ? 'ДВОЙНОЙ ЗАМЕС!' : readyIndex === 0 ? 'ПЕРВЫЙ ПОШЁЛ!' : 'СМЕНА!')
       } else {
-        nextEngineerAttackAt = now + 220
+        nextBanditAttackAt = now + 220
       }
     }
   } else {
@@ -420,7 +421,7 @@ function updateBattle(dt: number, now: number) {
 }
 function startCompanion() {
   nextFireUltimateAt = performance.now() + 4200
-  nextEngineerAttackAt = 0
+  nextBanditAttackAt = 0
   helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
   body.setPosition(position.value.x, position.value.y)
@@ -452,9 +453,9 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
-      <template v-if="petStats.class === 'engineer' && !drag && !body.active.value">
-        <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :class="['is-' + engineerStunt, 'pal-' + index, { 'is-spinning': helper.mode === 'attack' }]" :style="{ left: helper.x + 'px', top: helper.y + 'px', rotate: helperSpin[index] + 'deg' }">
-          <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
+      <template v-if="petStats.class === 'bandit' && !drag && !body.active.value">
+        <div v-for="(helper, index) in helpers" :key="index" class="pet-bandit-pal" :class="['is-' + banditStunt, 'pal-' + index, { 'is-spinning': helper.mode === 'attack' }]" :style="{ left: helper.x + 'px', top: helper.y + 'px', rotate: helperSpin[index] + 'deg' }">
+          <PetSprite :mode="helper.mode" pet-class="bandit" :level="petStats.level" />
         </div>
       </template>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
@@ -503,7 +504,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
               <p>{{ magePaths.find(path => path.id === petStats.magePath)?.detail }}</p>
               <div class="pet-companion__unlock"><b>Открыто:</b> {{ petStats.magePath === 'fire' ? (petStats.level >= 8 ? 'Большой взрыв — эффектный каст, гарантированный ваншот и полное истощение' : 'Огненные снаряды') : (petStats.level >= 4 ? 'Ледяная магия — замедление и заморозка' : 'Водяные снаряды') }}</div>
             </template>
-            <div v-else class="pet-companion__unlock"><b>{{ classes.find(item => item.id === petStats.class)?.name }}:</b> {{ petStats.class === 'guardian' ? 'Усиление брони и тяжёлых ответных ударов' : petStats.class === 'rogue' ? 'Более частые рывки и критические серии' : 'Два автономных мини-котёнка, скорость и сила атак растут с уровнем' }}</div>
+            <div v-else class="pet-companion__unlock"><b>{{ classes.find(item => item.id === petStats.class)?.name }}:</b> {{ petStats.class === 'guardian' ? 'Усиление брони и тяжёлых ответных ударов' : petStats.class === 'rogue' ? 'Более частые рывки и критические серии' : 'Два автономных котёнка из банды, скорость и сила атак растут с уровнем' }}</div>
           </div>
           <footer class="pet-companion__footer"><span>{{ petStats.xp % 60 }}/60 XP до следующего уровня</span><button type="button" @click="onHide">Спрятать котика</button></footer>
         </section>
@@ -517,25 +518,25 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion{position:fixed;inset:0;z-index:44;pointer-events:none;overflow:clip}
 .pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
-.pet-engineer-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18));transform-origin:50% 85%}
-.pet-engineer-pal.is-slip{animation:engineer-slip .72s ease-out both}
-.pet-engineer-pal.is-pileup{animation:engineer-pileup .85s ease-in-out both}
-.pet-engineer-pal.is-spin{animation:engineer-spin 1.05s ease-in-out both}
-.pet-engineer-pal.is-launch{animation:engineer-launch .78s cubic-bezier(.2,.8,.2,1) both}
-.pet-engineer-pal.is-pinball{animation:engineer-pinball .92s ease-in-out both}
-.pet-engineer-pal.is-tumble{animation:engineer-tumble 1.1s ease-in-out both}
-.pet-engineer-pal.is-stack{animation:engineer-stack .88s ease-in-out both}
-.pet-engineer-pal.is-ricochet{animation:engineer-ricochet .76s ease-in-out both}
-.pet-engineer-pal.pal-1.is-pileup,.pet-engineer-pal.pal-1.is-stack{z-index:3;animation-delay:.08s}
-@keyframes engineer-slip{0%,100%{transform:rotate(0)}35%{transform:rotate(38deg) scale(.9,1.08)}70%{transform:rotate(-18deg)}}
-@keyframes engineer-pileup{0%,100%{transform:translateY(0) rotate(0)}45%{transform:translateY(-16px) rotate(18deg)}70%{transform:translateY(4px) rotate(-12deg)}}
-@keyframes engineer-spin{0%{transform:rotate(0) scale(1)}38%{transform:rotate(720deg) scale(1.12, .88)}72%{transform:rotate(1080deg) scale(.9,1.08)}100%{transform:rotate(1440deg) scale(1)}}
-@keyframes engineer-launch{0%,100%{transform:rotate(0)}45%{transform:rotate(32deg) scale(.88,1.12)}75%{transform:rotate(-12deg)}}
-@keyframes engineer-pinball{0%,100%{transform:rotate(0)}30%{transform:rotate(-42deg) scale(.9,1.08)}65%{transform:rotate(38deg)}}
-@keyframes engineer-tumble{0%,100%{transform:rotate(0)}50%{transform:rotate(170deg) scale(.94)}}
-@keyframes engineer-stack{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-14px) rotate(24deg) scale(.9)}}
-@keyframes engineer-ricochet{0%,100%{transform:rotate(0)}35%{transform:rotate(-36deg)}70%{transform:rotate(28deg)}}
-.pet-engineer-pal .pet-art{width:54px;height:54px}
+.pet-bandit-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18));transform-origin:50% 85%}
+.pet-bandit-pal.is-slip{animation:bandit-slip .72s ease-out both}
+.pet-bandit-pal.is-pileup{animation:bandit-pileup .85s ease-in-out both}
+.pet-bandit-pal.is-spin{animation:bandit-spin 1.05s ease-in-out both}
+.pet-bandit-pal.is-launch{animation:bandit-launch .78s cubic-bezier(.2,.8,.2,1) both}
+.pet-bandit-pal.is-pinball{animation:bandit-pinball .92s ease-in-out both}
+.pet-bandit-pal.is-tumble{animation:bandit-tumble 1.1s ease-in-out both}
+.pet-bandit-pal.is-stack{animation:bandit-stack .88s ease-in-out both}
+.pet-bandit-pal.is-ricochet{animation:bandit-ricochet .76s ease-in-out both}
+.pet-bandit-pal.pal-1.is-pileup,.pet-bandit-pal.pal-1.is-stack{z-index:3;animation-delay:.08s}
+@keyframes bandit-slip{0%,100%{transform:rotate(0)}35%{transform:rotate(38deg) scale(.9,1.08)}70%{transform:rotate(-18deg)}}
+@keyframes bandit-pileup{0%,100%{transform:translateY(0) rotate(0)}45%{transform:translateY(-16px) rotate(18deg)}70%{transform:translateY(4px) rotate(-12deg)}}
+@keyframes bandit-spin{0%{transform:rotate(0) scale(1)}38%{transform:rotate(720deg) scale(1.12, .88)}72%{transform:rotate(1080deg) scale(.9,1.08)}100%{transform:rotate(1440deg) scale(1)}}
+@keyframes bandit-launch{0%,100%{transform:rotate(0)}45%{transform:rotate(32deg) scale(.88,1.12)}75%{transform:rotate(-12deg)}}
+@keyframes bandit-pinball{0%,100%{transform:rotate(0)}30%{transform:rotate(-42deg) scale(.9,1.08)}65%{transform:rotate(38deg)}}
+@keyframes bandit-tumble{0%,100%{transform:rotate(0)}50%{transform:rotate(170deg) scale(.94)}}
+@keyframes bandit-stack{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-14px) rotate(24deg) scale(.9)}}
+@keyframes bandit-ricochet{0%,100%{transform:rotate(0)}35%{transform:rotate(-36deg)}70%{transform:rotate(28deg)}}
+.pet-bandit-pal .pet-art{width:54px;height:54px}
 .pet-companion__path-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .pet-companion__path-grid button{padding:9px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--foreground);font-size:11px;font-weight:650;cursor:pointer}
 .pet-companion__path-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12)}
@@ -618,9 +619,9 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__tint.is-orange{background:#e8a04f}.pet-companion__tint.is-cream{background:#e8d5a9}.pet-companion__tint.is-mint{background:#83b9a1}.pet-companion__tint.is-violet{background:#a99acb}
 
 .pet-companion__footer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
-.pet-engineer-pal.is-spinning .pet-art{animation:engineer-pal-chaos .19s steps(2,end) infinite;transform-origin:50% 70%;filter:drop-shadow(0 0 7px rgb(255 190 90/.55))}
-.pet-engineer-pal.pal-1.is-spinning .pet-art{animation-duration:.16s;animation-direction:reverse}
-@keyframes engineer-pal-chaos{0%{transform:scale(1,.82) skewX(-12deg)}35%{transform:scale(.82,1.18) skewX(15deg)}70%{transform:scale(1.18,.78) skewX(-18deg)}100%{transform:scale(.9,1.12) skewX(12deg)}}
+.pet-bandit-pal.is-spinning .pet-art{animation:bandit-pal-chaos .19s steps(2,end) infinite;transform-origin:50% 70%;filter:drop-shadow(0 0 7px rgb(255 190 90/.55))}
+.pet-bandit-pal.pal-1.is-spinning .pet-art{animation-duration:.16s;animation-direction:reverse}
+@keyframes bandit-pal-chaos{0%{transform:scale(1,.82) skewX(-12deg)}35%{transform:scale(.82,1.18) skewX(15deg)}70%{transform:scale(1.18,.78) skewX(-18deg)}100%{transform:scale(.9,1.12) skewX(12deg)}}
 .pet-companion__footer button{border:0;background:transparent;color:var(--muted);font-size:10px;cursor:pointer}
 .pet-companion__footer button:hover{color:var(--foreground)}
 .pet-companion__restore{position:fixed;left:18px;bottom:20px;z-index:44;width:42px;height:42px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);box-shadow:0 6px 24px rgb(0 0 0/.12);font-size:19px;cursor:pointer}
