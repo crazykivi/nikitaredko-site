@@ -31,7 +31,7 @@ let projectileTimer: ReturnType<typeof setTimeout> | undefined
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
 let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
-const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
+const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'exhausted' ? 'sleep' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
 const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
 const enemyTransform = computed(() => enemy.value ? `translate3d(${enemy.value.x}px,${Math.max(72, ground() + 4)}px,0)` : '')
 let raf = 0, lastFrame = 0, modeUntil = 0
@@ -79,6 +79,7 @@ function frame(now: number) {
       position.value.y += (ground() - position.value.y) * Math.min(1, dt * 5)
     }
     if (mode.value === 'landing' && now > modeUntil) mode.value = 'idle'
+    if (mode.value === 'exhausted' && now > modeUntil) mode.value = 'sit'
   }
   raf = requestAnimationFrame(frame)
 }
@@ -205,7 +206,7 @@ function updateBattle(dt: number, now: number) {
     }
     if (petStats.magePath === 'fire' && petStats.level >= 8 && now >= current.nextAttackAt + 700 && !fireUltimate.value) {
       fireUltimate.value = true; mode.value = 'cast'; modeUntil = now + 2800; say('...'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
-      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, 12); fireUltimate.value = false; if (enemy.value === current) { mode.value = 'dizzy'; modeUntil = performance.now() + 2600 } }, 2800)
+      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, 12); fireUltimate.value = false; if (enemy.value === current) { mode.value = 'exhausted'; modeUntil = performance.now() + 4600 } }, 2800)
     }
   } else if (archetype === 'rogue') {
     // A rogue makes a short leap-dash, then strikes at close range.
