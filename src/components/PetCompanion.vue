@@ -634,7 +634,10 @@ function updateBattle(dt: number, now: number) {
         const helperBody = helperBodies[readyIndex]
         const helper = helpers.value[readyIndex]
         helperBody.setPosition(helper.x, helper.y)
-        helperBody.launch(direction * 690, -310)
+        const targetDistance = Math.abs((current.x + 44) - (helper.x + 27))
+        const launchDirection = current.x + 44 >= helper.x + 27 ? 1 : -1
+        const launchSpeed = clamp(targetDistance * 1.8, 760, 1550)
+        helperBody.launch(launchDirection * launchSpeed, -360)
         helperAttackPhase[readyIndex] = 'outbound'
         helpers.value[readyIndex] = { ...helper, mode: 'zoomies' }
         if (!spendCombatEnergy(4)) return
