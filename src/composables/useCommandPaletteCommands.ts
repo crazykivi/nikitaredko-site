@@ -5,6 +5,7 @@ import { useBlockBreak } from "./useBlockBreak";
 import { playMcSound } from "../utils/mcSounds";
 import { unlockAudio } from "../utils/digSound";
 import type { Command, CommandGroup } from "../types/commandPalette";
+import { petStats, togglePet } from "./usePet";
 
 const SECRET_WORDS = ["minecraft", "майнкрат"];
 const ARTICLES_LIMIT = 20;
@@ -60,6 +61,14 @@ export function useCommandPaletteCommands(query: ComputedRef<string>) {
             icon: "theme",
             keepOpen: true,
             action: () => window.dispatchEvent(new CustomEvent("toggle-app-theme")),
+        },
+        {
+            id: "action-pet-companion",
+            label: petStats.enabled ? "Выключить экранного компаньона" : "Включить экранного компаньона",
+            description: "Позвать Кодика на экран",
+            group: "Действия",
+            icon: "tool",
+            action: () => togglePet(),
         },
         {
             id: "action-github",

@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import { computed, type CSSProperties } from 'vue'
 
-export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing'
+export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
+export type PetLook = { hat: 'none' | 'beanie' | 'wizard' | 'helmet'; weapon: 'none' | 'sword' | 'staff' | 'wrench'; tint: 'orange' | 'cream' | 'mint' | 'violet' }
 
-const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; speed?: number; face?: PetFace }>(), {
+const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; speed?: number; face?: PetFace; look?: PetLook }>(), {
   facingRight: true,
   speed: 1,
-  face: 'neutral'
+  face: 'neutral',
+  look: () => ({ hat: 'none', weapon: 'none', tint: 'orange' })
 })
+const tintFilter = computed(() => ({ orange: 'none', cream: 'sepia(.22) saturate(.82)', mint: 'hue-rotate(95deg) saturate(.72)', violet: 'hue-rotate(225deg) saturate(.78)' })[props.look.tint])
 const style = computed<CSSProperties>(() => ({
   transform: 'scaleX(var(--pet-direction, 1))',
   '--pet-speed': String(Math.max(.35, Math.min(2.5, props.speed)))
@@ -17,7 +20,9 @@ const style = computed<CSSProperties>(() => ({
 
 <template>
   <div class="pet-art" :class="`pet-art--${mode}`" :style="{ ...style, '--pet-direction': facingRight ? '1' : '-1' }" aria-hidden="true">
-    <svg viewBox="0 0 160 142" role="presentation">
+    <span v-if="look.hat !== 'none'" class="pet-cosmetic pet-cosmetic--hat">{{ look.hat === 'beanie' ? '🧢' : look.hat === 'wizard' ? '🧙' : '🪖' }}</span>
+    <span v-if="look.weapon !== 'none'" class="pet-cosmetic pet-cosmetic--weapon">{{ look.weapon === 'sword' ? '⚔️' : look.weapon === 'staff' ? '🪄' : '🔧' }}</span>
+    <svg :style="{ filter: tintFilter }" viewBox="0 0 160 142" role="presentation">
       <defs>
         <linearGradient id="cat-fur" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd18a"/><stop offset=".58" stop-color="#f2a64e"/><stop offset="1" stop-color="#d97935"/></linearGradient>
         <linearGradient id="cat-light" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff0d6"/><stop offset="1" stop-color="#f6c995"/></linearGradient>
@@ -62,7 +67,10 @@ const style = computed<CSSProperties>(() => ({
 </template>
 
 <style scoped>
-.pet-art{width:100%;height:100%;transform-origin:50% 85%;filter:drop-shadow(0 8px 8px rgb(0 0 0/.12));--speed:var(--pet-speed,1)}
+.pet-art{position:relative;width:100%;height:100%;transform-origin:50% 85%;filter:drop-shadow(0 8px 8px rgb(0 0 0/.12));--speed:var(--pet-speed,1)}
+.pet-cosmetic{position:absolute;z-index:2;pointer-events:none;line-height:1}
+.pet-cosmetic--hat{top:-3px;left:48%;font-size:25px;transform:translateX(-50%) rotate(-8deg)}
+.pet-cosmetic--weapon{right:1px;bottom:10px;font-size:21px;transform:rotate(-18deg)}
 .pet-art svg{width:100%;height:100%;overflow:visible}
 .cat-tail,.cat-body,.cat-head,.leg,.pet-stars,.pet-play-toy{transform-box:fill-box}
 .cat-tail{transform-origin:100% 80%;animation:tail-sway calc(2.8s / var(--speed)) ease-in-out infinite}
@@ -95,6 +103,8 @@ const style = computed<CSSProperties>(() => ({
 .pet-art--dizzy .pet-stars{animation:stars-orbit calc(2s / var(--speed)) linear infinite;transform-origin:center}
 .pet-art--dizzy .cat-eyes{animation:none}
 .pet-art--happy .cat-head{animation:cat-happy calc(.45s / var(--speed)) ease-in-out 3}
+.pet-art--attack .cat-head{animation:cat-happy calc(.22s / var(--speed)) ease-in-out 2}
+.pet-art--attack .leg-front-right{animation:play-paw calc(.35s / var(--speed)) ease-in-out 2}
 .pet-art--happy .pet-sparkles{opacity:1;animation:sparkle calc(1.2s / var(--speed)) ease-in-out infinite}
 .pet-art--landing .cat-body{animation:land-squash .28s ease-out}
 .pet-sparkles,.pet-stars,.pet-zzz,.pet-play-toy{opacity:0}

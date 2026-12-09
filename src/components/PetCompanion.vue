@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PetSprite, { type PetMode } from './PetSprite.vue'
 import { usePetBody } from '../composables/usePetBody'
-import { feedPet, petPet, petStats, tickPet, togglePet } from '../composables/usePet'
+import { feedPet, gainPetXp, getPetCombatProfile, petPet, petStats, setPetClass, setPetEquipment, tickPet, togglePet, type PetClass, type PetEquipmentSlot } from '../composables/usePet'
 
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
@@ -13,6 +13,19 @@ const facingRight = ref(true)
 const position = ref({ x: 24, y: 0 })
 const body = usePetBody()
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const classes = [
+  { id: 'guardian', name: 'Страж', icon: '🛡️', detail: 'Сильные и надёжные удары' },
+  { id: 'mage', name: 'Маг', icon: '✨', detail: 'Быстрые магические атаки' },
+  { id: 'rogue', name: 'Разбойник', icon: '🗡️', detail: 'Шанс нанести критический удар' },
+  { id: 'engineer', name: 'Инженер', icon: '⚙️', detail: 'Сбалансированные атаки' }
+] as const
+const hats = [{ id: 'none', label: 'Без шапки', level: 1 }, { id: 'beanie', label: 'Бини', level: 1 }, { id: 'helmet', label: 'Шлем', level: 2 }, { id: 'wizard', label: 'Колпак', level: 3 }] as const
+const weapons = [{ id: 'none', label: 'Без оружия', level: 1 }, { id: 'sword', label: 'Меч', level: 2 }, { id: 'staff', label: 'Посох', level: 3 }, { id: 'wrench', label: 'Ключ', level: 4 }] as const
+const tints = [{ id: 'orange', label: 'Оранжевый', level: 1 }, { id: 'cream', label: 'Кремовый', level: 2 }, { id: 'mint', label: 'Мятный', level: 3 }, { id: 'violet', label: 'Лиловый', level: 4 }] as const
+const enemy = ref<{ name: string; icon: string; hp: number; maxHp: number } | null>(null)
+const enemies = [{ name: 'Null', icon: '👾', hp: 3 }, { name: 'Memory Leak', icon: '🧟', hp: 5 }, { name: 'The Glitch', icon: '👹', hp: 7 }]
+let encounterTimer: ReturnType<typeof setTimeout> | undefined
+let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
 const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
 const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
@@ -93,19 +106,48 @@ function onPointerUp(event: PointerEvent) {
   if (Math.hypot(vx, vy) > 170 || position.value.y < ground() - 12) {
     body.setPosition(position.value.x, position.value.y)
     body.setCallbacks({
-      impact: strength => { mode.value = strength > 420 ? 'dizzy' : 'thrown'; modeUntil = performance.now() + 1800; say(strength > 620 ? 'Бум! Звёздочки...' : 'Ой! Отскок!') },
+      impact: strength => { mode.value = strength > 420 ? 'dizzy' : 'thrown'; modeUntil = performance.now() + 1800 },
       land: () => { if (mode.value !== 'dizzy') mode.value = 'landing'; modeUntil = performance.now() + 420 }
     })
     body.launch(vx, vy)
     mode.value = 'thrown'
-    say('Вжух!')
-  } else { mode.value = 'happy'; modeUntil = performance.now() + 1500; say('Ха! Поймал меня 😸') }
+  } else { mode.value = 'happy'; modeUntil = performance.now() + 1500; say('Мур.') }
 }
 function onPointerCancel() { drag = null; mode.value = 'idle' }
 function interact(action: 'feed' | 'pet') { const result = action === 'feed' ? feedPet() : petPet(); say(result.message); if (result.ok) { mode.value = action === 'pet' ? 'happy' : 'sit'; modeUntil = performance.now() + 2200 } }
 function onHide() { panelOpen.value = false; togglePet() }
 function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value } }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
+function chooseClass(value: PetClass) { setPetClass(value); say(classes.find(item => item.id === value)?.name ?? '') }
+function equip(slot: PetEquipmentSlot, value: string) { setPetEquipment(slot, value as never) }
+function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
+  clearTimeout(encounterTimer)
+  if (!petStats.enabled) return
+  encounterTimer = setTimeout(() => {
+    if (!petStats.enabled || document.hidden || petStats.energy < 12) { scheduleEncounter(15000); return }
+    const next = enemies[Math.floor(Math.random() * enemies.length)]
+    enemy.value = { ...next, maxHp: next.hp }
+    say(next.name)
+    attackEnemy()
+  }, delay)
+}
+function attackEnemy() {
+  clearTimeout(combatTimer)
+  if (!enemy.value || !petStats.enabled) return
+  const profile = getPetCombatProfile()
+  const critical = Math.random() < profile.criticalChance
+  enemy.value.hp -= critical ? profile.damage * profile.criticalDamage : profile.damage
+  mode.value = 'attack'
+  modeUntil = performance.now() + 420
+  if (enemy.value.hp <= 0) {
+    enemy.value = null
+    gainPetXp(18)
+    say('Готово.')
+    scheduleEncounter(24000 + Math.random() * 30000)
+    return
+  }
+  combatTimer = setTimeout(attackEnemy, profile.interval)
+}
 function startCompanion() {
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
   body.setPosition(position.value.x, position.value.y)
@@ -113,9 +155,9 @@ function startCompanion() {
   if (!raf) raf = requestAnimationFrame(frame)
   if (!tickTimer) tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick); lastTick = now }, 60_000)
   lastTick = Date.now()
-  say('Привет! Я Кодик. Кликни, чтобы пообщаться 🐾')
+  scheduleEncounter()
 }
-function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; panelOpen.value = false }
+function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
@@ -131,23 +173,40 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
-        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" />
+        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :look="petStats.equipment" />
       </button>
       <Transition name="pet-panel">
         <section v-if="panelOpen" class="pet-companion__panel" aria-label="Панель питомца">
           <header class="pet-companion__panel-head">
-            <div class="pet-companion__avatar"><PetSprite mode="idle" /></div>
+            <div class="pet-companion__avatar"><PetSprite mode="idle" :look="petStats.equipment" /></div>
             <div class="pet-companion__identity"><strong>{{ petStats.name }}</strong><span>Твой маленький компаньон</span></div>
             <span class="pet-companion__level">LVL {{ petStats.level }}</span>
             <button type="button" class="pet-companion__close" aria-label="Закрыть панель" @click="panelOpen = false">×</button>
           </header>
           <p class="pet-companion__mood"><span class="pet-companion__status-dot"></span>{{ faceMood }}</p>
+          <div class="pet-companion__class-picker">
+            <div class="pet-companion__section-label">Класс <span>{{ classes.find(item => item.id === petStats.class)?.name }}</span></div>
+            <div class="pet-companion__class-grid">
+              <button v-for="item in classes" :key="item.id" type="button" :class="{ active: petStats.class === item.id }" :title="item.detail" @click="chooseClass(item.id)"><span>{{ item.icon }}</span>{{ item.name }}</button>
+            </div>
+            <p>{{ classes.find(item => item.id === petStats.class)?.detail }}</p>
+          </div>
           <div class="pet-companion__stats">
             <div class="pet-companion__stat"><div><span>Настроение</span><b>{{ Math.round(petStats.mood) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.mood)" class="is-mood" /></div></div>
             <div class="pet-companion__stat"><div><span>Сытость</span><b>{{ Math.round(petStats.hunger) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.hunger)" class="is-hunger" /></div></div>
             <div class="pet-companion__stat"><div><span>Энергия</span><b>{{ Math.round(petStats.energy) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.energy)" class="is-energy" /></div></div>
           </div>
+          <div v-if="enemy" class="pet-companion__enemy">
+            <div><span>{{ enemy.icon }} {{ enemy.name }}</span><b>HP {{ Math.max(0, enemy.hp) }}/{{ enemy.maxHp }}</b></div>
+            <div class="pet-companion__track"><i :style="bar(Math.max(0, enemy.hp) / enemy.maxHp * 100)" /></div>
+          </div>
           <div class="pet-companion__actions"><button type="button" @click="interact('pet')"><span>♡</span> Погладить</button><button type="button" @click="interact('feed')"><span>✦</span> Покормить</button></div>
+          <div class="pet-companion__wardrobe">
+            <div class="pet-companion__section-label">Экипировка <span>открывается с уровнем</span></div>
+            <div class="pet-companion__gear-row"><span>Шапка</span><button v-for="item in hats" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.hat === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('hat', item.id)">{{ item.id === 'none' ? '—' : item.id === 'beanie' ? '🧢' : item.id === 'helmet' ? '🪖' : '🧙' }}</button></div>
+            <div class="pet-companion__gear-row"><span>Оружие</span><button v-for="item in weapons" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.weapon === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('weapon', item.id)">{{ item.id === 'none' ? '—' : item.id === 'sword' ? '⚔️' : item.id === 'staff' ? '🪄' : '🔧' }}</button></div>
+            <div class="pet-companion__gear-row"><span>Цвет</span><button v-for="item in tints" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="['pet-companion__tint', `is-${item.id}`, { active: petStats.equipment.tint === item.id }]" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('tint', item.id)" /></div>
+          </div>
           <footer class="pet-companion__footer"><span>{{ petStats.xp % 60 }}/60 XP до следующего уровня</span><button type="button" @click="onHide">Спрятать котика</button></footer>
         </section>
       </Transition>
@@ -162,7 +221,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__character:active{cursor:grabbing}
 .pet-companion__character:focus-visible,.pet-companion__restore:focus-visible,.pet-companion__panel button:focus-visible{outline:2px solid #d9954e;outline-offset:4px}
 .pet-companion__bubble{position:absolute;left:50%;bottom:calc(100% - 5px);width:max-content;max-width:230px;padding:9px 13px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);font:500 12px/1.45 Inter,system-ui,sans-serif;box-shadow:0 8px 28px rgb(0 0 0/.12);transform:translateX(-50%) rotate(var(--pet-counter-rotation,0deg));transform-origin:50% 50%;animation:pet-bubble-in .2s ease-out}
-.pet-companion__panel{position:absolute;left:20px;bottom:24px;width:min(330px,calc(100vw - 40px));padding:17px;border:1px solid var(--border);border-radius:20px;background:color-mix(in srgb,var(--background) 94%,transparent);color:var(--foreground);box-shadow:0 18px 55px rgb(0 0 0/.18);backdrop-filter:blur(20px);pointer-events:auto;font-family:Inter,system-ui,sans-serif}
+.pet-companion__panel{position:absolute;left:20px;bottom:24px;width:min(350px,calc(100vw - 40px));max-height:min(78vh,680px);overflow:auto;padding:17px;border:1px solid var(--border);border-radius:20px;background:color-mix(in srgb,var(--background) 94%,transparent);color:var(--foreground);box-shadow:0 18px 55px rgb(0 0 0/.18);backdrop-filter:blur(20px);pointer-events:auto;font-family:Inter,system-ui,sans-serif}
 .pet-companion__panel-head{display:flex;align-items:center;gap:11px}
 .pet-companion__avatar{width:48px;height:48px;flex:none;border-radius:15px;background:linear-gradient(145deg,#fff1d9,#f4c88f);overflow:hidden}
 .pet-companion__identity{display:grid;gap:3px;min-width:0;flex:1}
@@ -185,6 +244,26 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__actions button{height:38px;border:1px solid var(--border);border-radius:11px;background:transparent;color:var(--foreground);font-size:11px;font-weight:600;cursor:pointer;transition:background .2s,border-color .2s}
 .pet-companion__actions button:hover{background:color-mix(in srgb,var(--foreground) 5%,transparent);border-color:color-mix(in srgb,var(--foreground) 20%,var(--border))}
 .pet-companion__actions button span{margin-right:5px;color:#d58b55;font-size:15px}
+.pet-companion__class-picker{margin:14px 0}
+.pet-companion__section-label{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:11px;font-weight:700}
+.pet-companion__section-label span{color:var(--muted);font-size:10px;font-weight:500}
+.pet-companion__class-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.pet-companion__class-grid button{display:grid;justify-items:center;gap:4px;padding:7px 2px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--muted);font-size:9px;cursor:pointer}
+.pet-companion__class-grid button span{font-size:17px}
+.pet-companion__class-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12);color:var(--foreground)}
+.pet-companion__class-picker p{margin:6px 0 0;color:var(--muted);font-size:10px}
+.pet-companion__enemy{margin-top:14px;padding:10px;border:1px solid rgb(205 111 92/.3);border-radius:11px;background:rgb(205 111 92/.06)}
+.pet-companion__enemy>div:first-child{display:flex;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:10px}
+.pet-companion__enemy b{color:var(--muted);font-weight:600}
+.pet-companion__enemy .pet-companion__track i{background:#d77d6e}
+.pet-companion__wardrobe{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.pet-companion__gear-row{display:flex;align-items:center;gap:6px}
+.pet-companion__gear-row>span{width:55px;flex:none;color:var(--muted);font-size:10px}
+.pet-companion__gear-row button{display:grid;place-items:center;width:30px;height:28px;border:1px solid var(--border);border-radius:8px;background:transparent;font-size:14px;cursor:pointer}
+.pet-companion__gear-row button.active{border-color:#d9954e;background:rgb(217 149 78/.12)}
+.pet-companion__gear-row button:disabled{opacity:.3;cursor:not-allowed}
+.pet-companion__tint.is-orange{background:#e8a04f}.pet-companion__tint.is-cream{background:#e8d5a9}.pet-companion__tint.is-mint{background:#83b9a1}.pet-companion__tint.is-violet{background:#a99acb}
+
 .pet-companion__footer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
 .pet-companion__footer button{border:0;background:transparent;color:var(--muted);font-size:10px;cursor:pointer}
 .pet-companion__footer button:hover{color:var(--foreground)}
