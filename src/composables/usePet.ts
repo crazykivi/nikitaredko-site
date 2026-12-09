@@ -20,7 +20,7 @@ const defaults = (): PetStats => ({ enabled: false, name: 'Кодик', mood: 78
 function load(): PetStats {
   if (typeof window === 'undefined') return defaults()
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('nikitaredko.pet.v1')
     if (!raw) return defaults()
     const value = JSON.parse(raw) as Partial<PetStats>
     const base = defaults()
