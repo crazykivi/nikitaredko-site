@@ -15,10 +15,10 @@ const position = ref({ x: 24, y: 0 })
 const body = usePetBody()
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const classes = [
-  { id: 'guardian', name: 'Страж', icon: '🛡️', detail: 'Сильные и надёжные удары' },
-  { id: 'mage', name: 'Маг', icon: '✨', detail: 'Быстрые магические атаки' },
-  { id: 'rogue', name: 'Разбойник', icon: '🗡️', detail: 'Шанс нанести критический удар' },
-  { id: 'engineer', name: 'Инженер', icon: '⚙️', detail: 'Сбалансированные атаки' }
+  { id: 'guardian', name: 'Страж', icon: 'Щ', detail: 'Держит позицию и наносит тяжёлые удары' },
+  { id: 'mage', name: 'Маг', icon: '✧', detail: 'Держит дистанцию и стреляет заклинаниями' },
+  { id: 'rogue', name: 'Разбойник', icon: '↗', detail: 'Прыгает к цели и наносит быстрые удары' },
+  { id: 'engineer', name: 'Инженер', icon: '⚙', detail: 'Вызывает двух мини-котят-помощников' }
 ] as const
 const hats = [{ id: 'none', label: 'Без шапки', level: 1 }, { id: 'beanie', label: 'Бини', level: 1 }, { id: 'helmet', label: 'Шлем', level: 2 }, { id: 'wizard', label: 'Колпак', level: 3 }] as const
 const weapons = [{ id: 'none', label: 'Без оружия', level: 1 }, { id: 'sword', label: 'Меч', level: 2 }, { id: 'staff', label: 'Посох', level: 3 }, { id: 'wrench', label: 'Ключ', level: 4 }] as const
@@ -305,7 +305,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
           <div class="pet-companion__actions"><button type="button" @click="interact('pet')"><span>♡</span> Погладить</button><button type="button" @click="interact('feed')"><span>✦</span> Покормить</button></div>
           <div class="pet-companion__wardrobe">
             <div class="pet-companion__section-label">Экипировка <span>открывается с уровнем</span></div>
-            <div class="pet-companion__gear-row"><span>Шапка</span><button v-for="item in hats" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.hat === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('hat', item.id)">{{ item.id === 'none' ? '—' : item.id === 'beanie' ? '🧢' : item.id === 'helmet' ? '🪖' : '🧙' }}</button></div>
+            <div class="pet-companion__gear-row"><span>Шапка</span><button v-for="item in hats" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.hat === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('hat', item.id)">{{ item.id === 'none' ? '—' : item.id === 'beanie' ? 'Б' : item.id === 'helmet' ? 'Ш' : 'К' }}</button></div>
             <div class="pet-companion__gear-row"><span>Оружие</span><button v-for="item in weapons" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="{ active: petStats.equipment.weapon === item.id }" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('weapon', item.id)">{{ item.id === 'none' ? '—' : item.id === 'sword' ? 'М' : item.id === 'staff' ? 'П' : 'К' }}</button></div>
             <div class="pet-companion__gear-row"><span>Цвет</span><button v-for="item in tints" :key="item.id" type="button" :disabled="petStats.level < item.level" :class="['pet-companion__tint', `is-${item.id}`, { active: petStats.equipment.tint === item.id }]" :title="petStats.level < item.level ? `Уровень ${item.level}` : item.label" @click="equip('tint', item.id)" /></div>
           </div>
