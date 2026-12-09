@@ -76,6 +76,65 @@ let psiNextFlightTargetAt = 0
 let nextPsiDebrisId = 0
 let psiEnemyOffset = 0
 const psiTimers: ReturnType<typeof setTimeout>[] = []
+type CombatTrialTarget = { id: number; x: number; y: number; key: string }
+const combatTrial = ref<{ targets: CombatTrialTarget[]; hits: number; endsAt: number } | null>(null)
+let combatTrialTimer: ReturnType<typeof setTimeout> | undefined
+let nextTrialTargetId = 0
+function makeTrialTarget(): CombatTrialTarget {
+  const keys = ['1', '2', '3', '4']
+  return { id: ++nextTrialTargetId, x: 12 + Math.random() * Math.max(12, window.innerWidth - 100), y: 90 + Math.random() * Math.max(20, ground() - 190), key: keys[Math.floor(Math.random() * keys.length)] }
+}
+function endCombatTrial(success: boolean) {
+  if (!combatTrial.value) return
+  clearTimeout(combatTrialTimer)
+  combatTrial.value = null
+  const current = enemy.value
+  if (success && current && current.phase !== 'defeated') {
+    petStats.energy = 24
+    damageEnemy(current, Math.max(10, Math.round(current.maxHp * .34)))
+    mode.value = 'attack'
+    modeUntil = performance.now() + 900
+    say('ЕСТЬ! ЕЩЁ МОЖЕМ!')
+  } else {
+    petStats.energy = 0
+    mode.value = 'exhausted'
+    modeUntil = performance.now() + 6500
+    say('СИЛЫ КОНЧИЛИСЬ. ПОРАЖЕНИЕ.')
+    if (current) {
+      current.phase = 'defeated'
+      clearTimeout(combatTimer)
+      combatTimer = setTimeout(() => { enemy.value = null; scheduleEncounter(32000 + Math.random() * 18000) }, 1600)
+    }
+  }
+}
+function hitCombatTrialTarget(id: number) {
+  const trial = combatTrial.value
+  if (!trial) return
+  const index = trial.targets.findIndex(target => target.id === id)
+  if (index < 0) return
+  trial.targets.splice(index, 1)
+  trial.hits++
+  if (trial.hits >= 4) { endCombatTrial(true); return }
+  trial.targets.push(makeTrialTarget())
+}
+function startCombatTrial() {
+  if (combatTrial.value || !enemy.value || enemy.value.phase === 'defeated') return
+  combatTrial.value = { targets: Array.from({ length: 2 }, makeTrialTarget), hits: 0, endsAt: performance.now() + 7000 }
+  mode.value = 'dizzy'
+  say(petStats.class === 'bandit' ? 'КОТЯТА! ЛОВИ ИХ! 1–4' : 'ЭНЕРГИЯ НА НУЛЕ! ПОМОГИ ЕМУ! 1–4')
+  combatTrialTimer = setTimeout(() => endCombatTrial(false), 7000)
+}
+function spendCombatEnergy(amount: number) {
+  petStats.energy = Math.max(0, petStats.energy - amount)
+  if (petStats.energy <= 0) startCombatTrial()
+  return !combatTrial.value
+}
+function onCombatTrialKeydown(event: KeyboardEvent) {
+  if (!combatTrial.value || !['1', '2', '3', '4'].includes(event.key)) return
+  event.preventDefault()
+  const target = combatTrial.value.targets.find(item => item.key === event.key)
+  if (target) hitCombatTrialTarget(target.id)
+}
 let nextPsiUltimateAt = 0
 const helpers = ref([{ x: 0, y: 0, mode: 'zoomies' as PetMode }, { x: 0, y: 0, mode: 'zoomies' as PetMode }])
 let projectileTimer: ReturnType<typeof setTimeout> | undefined
@@ -431,6 +490,7 @@ function damageEnemy(current: NonNullable<typeof enemy.value>, amount: number) {
 function updateBattle(dt: number, now: number) {
   const current = enemy.value
   if (!current) return
+  if (combatTrial.value) return
   if (current.phase === 'enter') {
     current.x += current.direction * 230 * dt
     if ((current.direction < 0 && current.x <= current.targetX) || (current.direction > 0 && current.x >= current.targetX)) {
@@ -444,6 +504,9 @@ function updateBattle(dt: number, now: number) {
   const distance = enemyCenter - petCenter
   const direction = distance > 0 ? 1 : -1
   const archetype = petStats.class
+  if (combatTrial.value) return
+  const drainPerSecond = archetype === 'psionic' ? 1.35 : archetype === 'bandit' ? .85 : archetype === 'mage' ? .7 : .55
+  if (!spendCombatEnergy(drainPerSecond * dt)) return
 
   if (archetype === 'mage') {
     // The mage plants their feet during the ultimate channel.
@@ -467,13 +530,14 @@ function updateBattle(dt: number, now: number) {
       mode.value = 'cast'
       modeUntil = now + 420
       current.nextAttackAt = now + 1050
+      if (!spendCombatEnergy(3)) return
       clearTimeout(projectileTimer)
       projectileTimer = setTimeout(() => {
         if (enemy.value === current && current.phase !== 'defeated') { damageEnemy(current, petStats.magePath === 'fire' ? 5 + petStats.level * 2 : 3 + petStats.level); if (petStats.magePath === 'water' && petStats.level >= 4) { current.frozen = true; setTimeout(() => { if (enemy.value === current) current.frozen = false }, 1600) } }
         spellShot.value = null
       }, 360)
     }
-    if (petStats.magePath === 'fire' && petStats.level >= 8 && current.phase === 'engage' && now >= nextFireUltimateAt && !fireUltimate.value) {
+    if (petStats.magePath === 'fire' && petStats.level >= 8 && petStats.energy >= 65 && current.phase === 'engage' && now >= nextFireUltimateAt && !fireUltimate.value) {
       const startX = position.value.x + (facingRight.value ? 78 : 26)
       const startY = position.value.y + 24
       const targetX = current.x + 44
@@ -518,6 +582,7 @@ function updateBattle(dt: number, now: number) {
     mode.value = now >= current.nextAttackAt ? 'cast' : 'zoomies'
     if (now >= current.nextAttackAt) {
       const ultimate = petStats.level >= 8 && now >= nextPsiUltimateAt
+      if (!spendCombatEnergy(ultimate ? 12 : 5)) return
       current.nextAttackAt = now + (ultimate ? 6100 : 2850)
       if (ultimate) {
         psiUltimate.value = true
@@ -546,6 +611,7 @@ function updateBattle(dt: number, now: number) {
         helperBody.launch(direction * 690, -310)
         helperAttackPhase[readyIndex] = 'outbound'
         helpers.value[readyIndex] = { ...helper, mode: 'zoomies' }
+        if (!spendCombatEnergy(4)) return
         nextBanditAttackAt = now + 1450
         say(helperAttackPhase[1 - readyIndex] === 'stunt' ? 'ДВОЙНОЙ ЗАМЕС!' : readyIndex === 0 ? 'ПЕРВЫЙ ПОШЁЛ!' : 'СМЕНА!')
       } else {
@@ -564,6 +630,7 @@ function updateBattle(dt: number, now: number) {
       modeUntil = now + 520
       position.value.x = clamp(position.value.x + direction * 16, 8, bounds().right)
       current.x = clamp(current.x + direction * 34, -80, window.innerWidth - 8)
+      if (!spendCombatEnergy(6)) return
       damageEnemy(current, 10 + petStats.level * 2)
       current.nextAttackAt = now + 1450
     } else if (now > modeUntil) {
@@ -574,6 +641,7 @@ function updateBattle(dt: number, now: number) {
   if (position.value.y !== ground() && !(archetype === 'psionic' && psiFlight.value)) position.value.y = ground()
 }
 function startCompanion() {
+  clearTimeout(combatTrialTimer); combatTrial.value = null
   nextFireUltimateAt = performance.now() + 4200
   nextPsiUltimateAt = performance.now() + 7000
   nextBanditAttackAt = 0
@@ -592,21 +660,29 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { psiTimers.splice(0).forEach(clearTimeout); psiDebris.value = []; psiWords.value = []; psiTextMasks.splice(0).forEach(mask => mask.remove()); psiFlight.value = false; psiEnemyOffset = 0; psiNextFlightTargetAt = 0; psiEnemyDashUntil = 0; psiEnemyNextDashAt = 0; banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { clearTimeout(combatTrialTimer); combatTrial.value = null; psiTimers.splice(0).forEach(clearTimeout); psiDebris.value = []; psiWords.value = []; psiTextMasks.splice(0).forEach(mask => mask.remove()); psiFlight.value = false; psiEnemyOffset = 0; psiNextFlightTargetAt = 0; psiEnemyDashUntil = 0; psiEnemyNextDashAt = 0; banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
+  window.addEventListener('keydown', onCombatTrialKeydown)
   window.addEventListener('resize', resize)
   visibilityHandler = () => { lastFrame = 0; lastTick = Date.now() }
   document.addEventListener('visibilitychange', visibilityHandler)
   if (petStats.enabled) startCompanion()
 })
-onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.removeEventListener('resize', resize); if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler) })
+onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.removeEventListener('keydown', onCombatTrialKeydown); window.removeEventListener('resize', resize); if (visibilityHandler) document.removeEventListener('visibilitychange', visibilityHandler) })
 </script>
 
 <template>
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
+      <div v-if="combatTrial" class="pet-combat-trial" role="group" aria-label="Испытание на восстановление энергии">
+        <div class="pet-combat-trial__prompt"><b>ПОСЛЕДНИЙ РЫВОК!</b><span>Попади по 4 целям за 7 секунд · клавиши 1–4</span><strong>{{ combatTrial.hits }}/4</strong></div>
+        <button v-for="target in combatTrial.targets" :key="target.id" type="button" class="pet-combat-trial__target" :class="{ 'is-bandit': petStats.class === 'bandit' }" :style="{ left: target.x + 'px', top: target.y + 'px' }" :aria-label="'Цель ' + target.key" @click="hitCombatTrialTarget(target.id)">
+          <PetSprite v-if="petStats.class === 'bandit'" mode="zoomies" pet-class="bandit" :level="petStats.level" :fur-color="petStats.furColor" />
+          <span v-else>{{ petStats.class === 'mage' ? '✦' : petStats.class === 'psionic' ? '✧' : '⬟' }}</span><kbd>{{ target.key }}</kbd>
+        </button>
+      </div>
       <div v-for="debris in psiDebris" :key="'psi-' + debris.id" class="pet-psi-debris" :class="'is-' + debris.kind" :style="{ left: debris.x + 'px', top: debris.y + 'px', '--debris-dx': debris.dx + 'px', '--debris-dy': debris.dy + 'px', '--debris-spin': debris.spin + 'deg' }" aria-hidden="true"><i /></div>
       <div v-for="word in psiWords" :key="'psi-word-' + word.id" class="pet-psi-word" :style="{ left: word.x + 'px', top: word.y + 'px', '--debris-dx': word.dx + 'px', '--debris-dy': word.dy + 'px', '--debris-spin': word.spin + 'deg' }" aria-hidden="true">{{ word.text }}</div>
       <div v-for="slash in banditSlashes" :key="slash.id" class="pet-bandit-slash" :style="{ left: slash.x + 'px', top: slash.y + 'px', '--slash-angle': slash.angle + 'deg' }" aria-hidden="true"><i /><i /><i /></div>
@@ -675,6 +751,13 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 
 <style>
 .pet-companion{position:fixed;inset:0;z-index:44;pointer-events:none;overflow:clip}
+.pet-combat-trial{position:fixed;inset:0;z-index:12;pointer-events:none}
+.pet-combat-trial__prompt{position:absolute;left:50%;top:16%;transform:translateX(-50%);display:grid;justify-items:center;gap:6px;padding:12px 18px;border:1px solid rgb(190 164 255/.65);border-radius:14px;background:color-mix(in srgb,var(--background) 92%,#a78bfa);color:var(--foreground);box-shadow:0 8px 35px rgb(75 45 130/.2);font:600 12px/1.3 Inter,system-ui,sans-serif;text-align:center}
+.pet-combat-trial__prompt b{font-size:15px;letter-spacing:.08em}.pet-combat-trial__prompt span{font-size:11px;color:var(--muted)}.pet-combat-trial__prompt strong{font-size:19px;color:#9875df}
+.pet-combat-trial__target{position:absolute;display:grid;place-items:center;width:58px;height:58px;padding:0;border:2px solid #bba2ff;border-radius:50%;background:radial-gradient(circle,#fff 0 25%,#d9caff 65%,#9875df);color:#583b91;box-shadow:0 0 24px rgb(165 132 255/.75);pointer-events:auto;cursor:pointer;animation:trial-target-pop .2s ease-out both}
+.pet-combat-trial__target>span{font-size:27px}.pet-combat-trial__target.is-bandit{border:0;background:transparent;box-shadow:none}.pet-combat-trial__target kbd{position:absolute;right:-5px;bottom:-5px;min-width:19px;padding:2px 4px;border:1px solid #fff;border-radius:6px;background:#563b88;color:white;font:800 10px/1.2 Inter,system-ui,sans-serif}
+@keyframes trial-target-pop{from{opacity:0;scale:.35}to{opacity:1;scale:1}}
+
 .pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
 .pet-bandit-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18));transform-origin:50% 85%}
