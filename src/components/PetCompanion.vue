@@ -127,7 +127,7 @@ function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.ke
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
 function chooseClass(value: PetClass) { setPetClass(value); say(classes.find(item => item.id === value)?.name ?? '') }
 function chooseMagePath(value: MagePath) { if (petStats.level < 2) return; setMagePath(value); say(value === 'fire' ? 'Путь огня.' : 'Путь воды.') }
-function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
+function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
   clearTimeout(encounterTimer)
   if (!petStats.enabled) return
   encounterTimer = setTimeout(() => {
@@ -302,7 +302,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
             <div class="pet-companion__stat"><div><span>Энергия</span><b>{{ Math.round(petStats.energy) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.energy)" class="is-energy" /></div></div>
           </div>
           <div v-if="enemy" class="pet-companion__enemy">
-            <div><span>{{ enemy.kind === 'null' ? 'Null' : enemy.kind === 'leak' ? 'Memory Leak' : 'The Glitch' }}</span><b>HP {{ Math.max(0, enemy.hp) }}/{{ enemy.maxHp }}</b></div>
+            <div><span>{{ enemy.kind === 'null' ? 'Null' : enemy.kind === 'leak' ? 'Memory Leak' : enemy.kind === 'glitch' ? 'The Glitch' : enemy.kind === 'crawler' ? 'Crawler' : 'Buffer' }}</span><b>HP {{ Math.max(0, enemy.hp) }}/{{ enemy.maxHp }}</b></div>
             <div class="pet-companion__track"><i :style="bar(Math.max(0, enemy.hp) / enemy.maxHp * 100)" /></div>
           </div>
           <div class="pet-companion__actions"><button type="button" @click="interact('pet')"><span>♡</span> Погладить</button><button type="button" @click="interact('feed')"><span>✦</span> Покормить</button></div>
