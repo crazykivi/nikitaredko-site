@@ -41,13 +41,13 @@ function chooseMode(now: number) {
 function frame(now: number) {
   const dt = lastFrame ? Math.min((now - lastFrame) / 1000, .032) : 0
   lastFrame = now
-  if (!document.hidden && !reducedMotion && !drag) {
+  if (!document.hidden && !drag) {
     if (body.active.value) {
       body.step(dt, bounds(), now)
       position.value = { x: body.position.x, y: body.position.y }
       if (Math.abs(body.velocity.x) > 55) facingRight.value = body.velocity.x > 0
-      if (!body.active.value && mode.value === 'thrown') { mode.value = 'landing'; modeUntil = now + 420 }
-    } else {
+      if (!body.active.value && (mode.value === 'thrown' || (mode.value === 'dizzy' && now > modeUntil))) { mode.value = 'landing'; modeUntil = now + 420 }
+    } else if (!reducedMotion) {
       if (now > modeUntil) chooseMode(now)
       if (mode.value === 'walk' || mode.value === 'zoomies') {
         const direction = facingRight.value ? 1 : -1
