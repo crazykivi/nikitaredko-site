@@ -125,7 +125,7 @@ function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
   clearTimeout(encounterTimer)
   if (!petStats.enabled) return
   encounterTimer = setTimeout(() => {
-    if (!petStats.enabled || document.hidden || petStats.energy < 12) { scheduleEncounter(15000); return }
+    if (!petStats.enabled || document.hidden) { scheduleEncounter(15000); return }
     const next = enemies[Math.floor(Math.random() * enemies.length)]
     enemy.value = { ...next, maxHp: next.hp }
     say(next.name)
