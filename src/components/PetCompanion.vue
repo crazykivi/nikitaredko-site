@@ -129,7 +129,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 <template>
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
-      <button ref="pet" type="button" class="pet-companion__character" :style="{ transform }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
+      <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" />
       </button>
@@ -161,7 +161,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__character{position:absolute;top:0;left:0;width:104px;height:104px;padding:0;border:0;background:transparent;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;will-change:transform;transition:filter .2s}
 .pet-companion__character:active{cursor:grabbing}
 .pet-companion__character:focus-visible,.pet-companion__restore:focus-visible,.pet-companion__panel button:focus-visible{outline:2px solid #d9954e;outline-offset:4px}
-.pet-companion__bubble{position:absolute;left:50%;bottom:calc(100% - 5px);width:max-content;max-width:230px;padding:9px 13px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);font:500 12px/1.45 Inter,system-ui,sans-serif;box-shadow:0 8px 28px rgb(0 0 0/.12);transform:translateX(-50%);animation:pet-bubble-in .2s ease-out}
+.pet-companion__bubble{position:absolute;left:50%;bottom:calc(100% - 5px);width:max-content;max-width:230px;padding:9px 13px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);font:500 12px/1.45 Inter,system-ui,sans-serif;box-shadow:0 8px 28px rgb(0 0 0/.12);transform:translateX(-50%) rotate(var(--pet-counter-rotation,0deg));transform-origin:50% 50%;animation:pet-bubble-in .2s ease-out}
 .pet-companion__panel{position:absolute;left:20px;bottom:24px;width:min(330px,calc(100vw - 40px));padding:17px;border:1px solid var(--border);border-radius:20px;background:color-mix(in srgb,var(--background) 94%,transparent);color:var(--foreground);box-shadow:0 18px 55px rgb(0 0 0/.18);backdrop-filter:blur(20px);pointer-events:auto;font-family:Inter,system-ui,sans-serif}
 .pet-companion__panel-head{display:flex;align-items:center;gap:11px}
 .pet-companion__avatar{width:48px;height:48px;flex:none;border-radius:15px;background:linear-gradient(145deg,#fff1d9,#f4c88f);overflow:hidden}
