@@ -64,6 +64,11 @@ const fireExplosion = ref(false)
 const fireExplosionPosition = ref({ x: 0, y: 0 })
 const psiShield = ref(false)
 const psiUltimate = ref(false)
+const psiFlight = ref(false)
+const psiDebris = ref<{ id: number; kind: 'pebble' | 'rock' | 'boulder' | 'branch'; x: number; y: number; dx: number; dy: number; spin: number }[]>([])
+let nextPsiDebrisId = 0
+let psiEnemyOffset = 0
+const psiTimers: ReturnType<typeof setTimeout>[] = []
 let nextPsiUltimateAt = 0
 const helpers = ref([{ x: 0, y: 0, mode: 'zoomies' as PetMode }, { x: 0, y: 0, mode: 'zoomies' as PetMode }])
 let projectileTimer: ReturnType<typeof setTimeout> | undefined
@@ -72,7 +77,38 @@ let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
 const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'exhausted' ? 'sleep' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
 const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
-const enemyTransform = computed(() => enemy.value ? `translate3d(${enemy.value.x}px,${Math.max(72, ground() + 4 - (enemy.value.lifted ? 78 : 0))}px,0) scale(${enemy.value.lifted ? 1.08 : 1})` : '')
+const enemyTransform = computed(() => enemy.value ? `translate3d(${enemy.value.x + psiEnemyOffset}px,${Math.max(72, ground() + 4 - (enemy.value.lifted ? 78 : 0))}px,0) rotate(${psiEnemyOffset * .18}deg) scale(${enemy.value.lifted ? 1.08 : 1})` : '')
+function psiTimeout(callback: () => void, delay: number) { const timer = setTimeout(() => { const index = psiTimers.indexOf(timer); if (index >= 0) psiTimers.splice(index, 1); callback() }, delay); psiTimers.push(timer); return timer }
+function throwPsiDebris(current: NonNullable<typeof enemy.value>, direction: number, kind: 'pebble' | 'rock' | 'boulder' | 'branch', delay: number, damage: number) {
+  psiTimeout(() => {
+    if (enemy.value !== current || current.phase === 'defeated') return
+    const id = ++nextPsiDebrisId
+    const startX = position.value.x + (direction > 0 ? 72 : 18)
+    const endX = current.x + 44
+    const startY = Math.max(70, position.value.y + 12)
+    psiDebris.value.push({ id, kind, x: startX, y: startY, dx: endX - startX, dy: (ground() + 20) - startY, spin: (id % 2 ? 1 : -1) * (360 + id * 47) })
+    psiTimeout(() => {
+      psiDebris.value = psiDebris.value.filter(item => item.id !== id)
+      if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, damage)
+    }, 420)
+  }, delay)
+}
+function psiChaosAttack(current: NonNullable<typeof enemy.value>, direction: number, ultimate: boolean) {
+  const count = ultimate ? 7 : 4
+  const kinds: ('pebble' | 'rock' | 'boulder' | 'branch')[] = ultimate ? ['pebble', 'rock', 'branch', 'boulder', 'rock', 'branch', 'boulder'] : ['pebble', 'rock', 'branch', 'boulder']
+  const totalDamage = ultimate ? 24 + petStats.level * 4 : 7 + petStats.level * 3
+  const perHit = Math.ceil(totalDamage / count)
+  for (let i = 0; i < count; i++) throwPsiDebris(current, direction, kinds[i], i * (ultimate ? 190 : 155), i === count - 1 ? totalDamage - perHit * (count - 1) : perHit)
+  psiFlight.value = true
+  position.value.y = Math.max(50, ground() - (ultimate ? 125 : 88))
+  position.value.x = clamp(position.value.x + direction * (ultimate ? 76 : 48), 8, bounds().right)
+  mode.value = 'cast'
+  body.rotation.value = direction * (ultimate ? 28 : 18)
+  psiTimeout(() => { psiFlight.value = false; position.value.y = ground(); body.rotation.value = 0 }, ultimate ? 1350 : 850)
+  current.lifted = true
+  psiTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') current.lifted = false }, ultimate ? 1500 : 950)
+  psiTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { psiEnemyOffset = direction * (ultimate ? 110 : 62); psiTimeout(() => { psiEnemyOffset = -direction * (ultimate ? 38 : 20); psiTimeout(() => { psiEnemyOffset = 0 }, 170) }, 160) } }, ultimate ? 1180 : 690)
+}
 let raf = 0, lastFrame = 0, modeUntil = 0
 let tickTimer: ReturnType<typeof setInterval> | undefined
 let messageTimer: ReturnType<typeof setTimeout> | undefined
@@ -384,46 +420,30 @@ function updateBattle(dt: number, now: number) {
     }
   } else if (archetype === 'psionic') {
     facingRight.value = direction > 0
-    position.value.y = ground()
+    if (!psiFlight.value) position.value.y = ground()
     const preferredRange = 175
-    if (Math.abs(distance) > preferredRange + 45) {
+    if (Math.abs(distance) > preferredRange + 45 && !psiFlight.value) {
       position.value.x = clamp(position.value.x + direction * 105 * dt, 8, bounds().right)
       mode.value = 'walk'
-    } else if (Math.abs(distance) < preferredRange - 55) {
+    } else if (Math.abs(distance) < preferredRange - 55 && !psiFlight.value) {
       position.value.x = clamp(position.value.x - direction * 85 * dt, 8, bounds().right)
       mode.value = 'walk'
-    } else if (now >= current.nextAttackAt && !current.lifted) {
+    } else if (now >= current.nextAttackAt && !current.lifted && !psiFlight.value) {
       mode.value = 'cast'
-      modeUntil = now + 520
+      modeUntil = now + 900
       psiShield.value = true
       const ultimate = petStats.level >= 8 && now >= nextPsiUltimateAt
+      current.nextAttackAt = now + (ultimate ? 4300 : 3200)
       if (ultimate) {
         psiUltimate.value = true
-        current.lifted = true
-        say('АБСОЛЮТНЫЙ КОНТРОЛЬ!')
+        say('АБСОЛЮТНЫЙ ХАОС!')
         nextPsiUltimateAt = now + 12000
-        current.nextAttackAt = now + 2400
-        clearTimeout(projectileTimer)
-        projectileTimer = setTimeout(() => {
-          if (enemy.value === current && current.phase !== 'defeated') {
-            current.lifted = false
-            damageEnemy(current, Math.min(current.hp, 24 + petStats.level * 4))
-          }
-          psiUltimate.value = false
-          psiShield.value = false
-        }, 1550)
+        psiChaosAttack(current, direction, true)
+        psiTimeout(() => { psiUltimate.value = false; psiShield.value = false }, 1850)
       } else {
-        current.lifted = true
-        say('ПОЛЕТЕЛИ.')
-        current.nextAttackAt = now + 2600
-        clearTimeout(projectileTimer)
-        projectileTimer = setTimeout(() => {
-          if (enemy.value === current && current.phase !== 'defeated') {
-            current.lifted = false
-            damageEnemy(current, 7 + petStats.level * 3)
-          }
-          psiShield.value = false
-        }, 1050)
+        say('СЕЙЧАС КАК ДАМ!')
+        psiChaosAttack(current, direction, false)
+        psiTimeout(() => { psiShield.value = false }, 1150)
       }
     }
   } else if (archetype === 'bandit') {
@@ -486,7 +506,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { psiTimers.splice(0).forEach(clearTimeout); psiDebris.value = []; psiFlight.value = false; psiEnemyOffset = 0; banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
@@ -501,6 +521,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
+      <div v-for="debris in psiDebris" :key="'psi-' + debris.id" class="pet-psi-debris" :class="'is-' + debris.kind" :style="{ left: debris.x + 'px', top: debris.y + 'px', '--debris-dx': debris.dx + 'px', '--debris-dy': debris.dy + 'px', '--debris-spin': debris.spin + 'deg' }" aria-hidden="true"><i /></div>
       <div v-for="slash in banditSlashes" :key="slash.id" class="pet-bandit-slash" :style="{ left: slash.x + 'px', top: slash.y + 'px', '--slash-angle': slash.angle + 'deg' }" aria-hidden="true"><i /><i /><i /></div>
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="petStats.class === 'bandit' && !drag && !body.active.value">
@@ -653,7 +674,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__class-grid button span{font-size:17px}
 .pet-companion__class-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12);color:var(--foreground)}
 .pet-companion__class-picker p{margin:6px 0 0;color:var(--muted);font-size:10px}
-.pet-psi-shield{position:absolute;left:50%;top:50%;width:132px;height:132px;transform:translate(-50%,-55%);pointer-events:none;border:2px solid rgb(164 139 255/.65);border-radius:50%;background:radial-gradient(circle,rgb(153 130 255/.16),transparent 68%);box-shadow:0 0 24px rgb(143 121 255/.38);animation:psi-pulse .8s ease-in-out infinite alternate}.pet-psi-shield i{position:absolute;width:9px;height:9px;border-radius:50%;background:#c9bdff;box-shadow:0 0 12px #9b8aff}.pet-psi-shield i:nth-child(1){top:8px;left:50%}.pet-psi-shield i:nth-child(2){right:8px;bottom:28px}.pet-psi-shield i:nth-child(3){left:8px;bottom:28px}.pet-psi-shield.is-ultimate{width:210px;height:210px;border-width:3px;box-shadow:0 0 42px rgb(143 121 255/.7);animation:psi-ultimate .8s ease-in-out infinite alternate}@keyframes psi-pulse{to{transform:translate(-50%,-55%) scale(1.08);opacity:.7}}@keyframes psi-ultimate{to{transform:translate(-50%,-55%) scale(1.18);opacity:.9}}.pet-companion__enemy-sprite{position:absolute;top:0;left:0;display:grid;justify-items:center;gap:3px;min-width:52px;padding:5px 7px;border:1px solid rgb(205 111 92/.35);border-radius:11px;background:var(--background);color:var(--foreground);box-shadow:0 5px 18px rgb(0 0 0/.12);pointer-events:none;will-change:transform}
+.pet-psi-debris{position:absolute;z-index:5;width:22px;height:22px;pointer-events:none;animation:psi-debris-flight .42s cubic-bezier(.25,.65,.3,1) both;filter:drop-shadow(0 3px 4px rgb(0 0 0/.28))}.pet-psi-debris i{display:block;width:100%;height:100%;background:linear-gradient(145deg,#b7b0a5,#686b78);clip-path:polygon(18% 8%,78% 0,100% 48%,73% 100%,14% 82%,0 35%)}.pet-psi-debris.is-pebble{width:10px;height:10px}.pet-psi-debris.is-rock{width:19px;height:17px}.pet-psi-debris.is-boulder{width:34px;height:30px}.pet-psi-debris.is-branch{width:36px;height:9px}.pet-psi-debris.is-branch i{height:7px;margin-top:3px;border-radius:8px;background:linear-gradient(90deg,#68462e,#a77b49,#59432e);clip-path:polygon(0 40%,80% 0,100% 45%,18% 100%)}@keyframes psi-debris-flight{0%{opacity:0;transform:translate(0,0) rotate(0) scale(.5)}12%{opacity:1}78%{opacity:1}100%{opacity:0;transform:translate(var(--debris-dx),var(--debris-dy)) rotate(var(--debris-spin)) scale(1.12)}}.pet-psi-shield{position:absolute;left:50%;top:50%;width:132px;height:132px;transform:translate(-50%,-55%);pointer-events:none;border:2px solid rgb(164 139 255/.65);border-radius:50%;background:radial-gradient(circle,rgb(153 130 255/.16),transparent 68%);box-shadow:0 0 24px rgb(143 121 255/.38);animation:psi-pulse .8s ease-in-out infinite alternate}.pet-psi-shield i{position:absolute;width:9px;height:9px;border-radius:50%;background:#c9bdff;box-shadow:0 0 12px #9b8aff}.pet-psi-shield i:nth-child(1){top:8px;left:50%}.pet-psi-shield i:nth-child(2){right:8px;bottom:28px}.pet-psi-shield i:nth-child(3){left:8px;bottom:28px}.pet-psi-shield.is-ultimate{width:210px;height:210px;border-width:3px;box-shadow:0 0 42px rgb(143 121 255/.7);animation:psi-ultimate .8s ease-in-out infinite alternate}@keyframes psi-pulse{to{transform:translate(-50%,-55%) scale(1.08);opacity:.7}}@keyframes psi-ultimate{to{transform:translate(-50%,-55%) scale(1.18);opacity:.9}}.pet-companion__enemy-sprite{position:absolute;top:0;left:0;display:grid;justify-items:center;gap:3px;min-width:52px;padding:5px 7px;border:1px solid rgb(205 111 92/.35);border-radius:11px;background:var(--background);color:var(--foreground);box-shadow:0 5px 18px rgb(0 0 0/.12);pointer-events:none;will-change:transform}
 .pet-companion__enemy-sprite>span{font-size:24px;line-height:1.1}
 .pet-companion__enemy-sprite>b{font-size:8px;font-weight:650;white-space:nowrap}
 .pet-companion__enemy-sprite>i{width:100%;height:3px;border-radius:9px;background:var(--border);overflow:hidden}
