@@ -66,8 +66,6 @@ const style = computed<CSSProperties>(() => ({
         <path d="M49 81Q58 76 68 80L64 105 53 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
         <path d="M111 81Q102 76 92 80L96 105 107 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
         <path d="M54 84 62 87M98 87 106 84" stroke="#b77b64" stroke-width="2.5" stroke-linecap="round"/>
-        <path d="M50 91Q80 101 110 91L107 98Q80 108 53 98Z" fill="#9e3f4e" stroke="#612b39" stroke-width="2.2"/>
-        <path d="M105 94 118 101 109 106" fill="#9e3f4e" stroke="#612b39" stroke-width="2.2" stroke-linejoin="round"/>
         <path d="M62 112 57 121M98 112 103 121" stroke="#9e3f4e" stroke-width="4" stroke-linecap="round"/>
       </g>
       <g v-if="outfit === 'scarf'" class="pet-outfit"><path d="M48 82Q80 98 113 82L108 94Q80 108 52 94Z" fill="#d95f62" stroke="#8f373e" stroke-width="2.5"/><path d="M101 91 108 116 96 119 91 96Z" fill="#d95f62" stroke="#8f373e" stroke-width="2"/></g>
