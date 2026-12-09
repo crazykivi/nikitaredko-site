@@ -1,13 +1,7 @@
 import { reactive, watch } from 'vue'
 
 export type PetClass = 'guardian' | 'mage' | 'rogue' | 'engineer'
-export type PetEquipment = {
-  hat: 'none' | 'beanie' | 'wizard' | 'helmet'
-  weapon: 'none' | 'sword' | 'staff' | 'wrench'
-  tint: 'orange' | 'cream' | 'mint' | 'violet'
-}
-export type PetEquipmentSlot = keyof PetEquipment
-
+export type MagePath = 'fire' | 'water'
 export interface PetStats {
   enabled: boolean
   name: string
@@ -17,40 +11,41 @@ export interface PetStats {
   level: number
   xp: number
   class: PetClass
-  equipment: PetEquipment
+  magePath: MagePath
+  skillPoints: number
   lastSeenAt: number
   lastFedAt: number
   lastPetAt: number
 }
 
-const STORAGE_KEY = 'nikitaredko.pet.v3'
+const STORAGE_KEY = 'nikitaredko.pet.v4'
 const XP_PER_LEVEL = 60
 const clamp = (value: number) => Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0))
 const defaults = (): PetStats => ({
   enabled: false, name: 'Кодик', mood: 78, energy: 82, hunger: 68,
-  level: 1, xp: 0, class: 'guardian',
-  equipment: { hat: 'none', weapon: 'none', tint: 'orange' },
+  level: 1, xp: 0, class: 'guardian', magePath: 'fire', skillPoints: 0,
   lastSeenAt: Date.now(), lastFedAt: 0, lastPetAt: 0
 })
 
 function load(): PetStats {
   if (typeof window === 'undefined') return defaults()
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('nikitaredko.pet.v2') ?? localStorage.getItem('nikitaredko.pet.v1')
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('nikitaredko.pet.v3') ?? localStorage.getItem('nikitaredko.pet.v2') ?? localStorage.getItem('nikitaredko.pet.v1')
     if (!raw) return defaults()
-    const value = JSON.parse(raw) as Partial<PetStats>
+    const value = JSON.parse(raw) as Partial<PetStats> & { equipment?: unknown }
     const base = defaults()
-    const stats = { ...base, ...value, equipment: { ...base.equipment, ...(value.equipment ?? {}) } }
+    const xp = Math.max(0, Number(value.xp) || 0)
+    const stats: PetStats = {
+      ...base, ...value, xp,
+      level: Math.floor(xp / XP_PER_LEVEL) + 1,
+      skillPoints: Math.max(0, Number(value.skillPoints) || Math.floor(xp / XP_PER_LEVEL)),
+      magePath: value.magePath === 'water' ? 'water' : 'fire'
+    }
     stats.mood = clamp(Number(stats.mood))
     stats.energy = clamp(Number(stats.energy))
     stats.hunger = clamp(Number(stats.hunger))
-    stats.xp = Math.max(0, Number(stats.xp) || 0)
-    stats.level = Math.floor(stats.xp / XP_PER_LEVEL) + 1
     stats.name = typeof stats.name === 'string' && stats.name.trim() ? stats.name.slice(0, 24) : base.name
     if (!['guardian', 'mage', 'rogue', 'engineer'].includes(stats.class)) stats.class = 'guardian'
-    if (!['none', 'beanie', 'wizard', 'helmet'].includes(stats.equipment.hat)) stats.equipment.hat = 'none'
-    if (!['none', 'sword', 'staff', 'wrench'].includes(stats.equipment.weapon)) stats.equipment.weapon = 'none'
-    if (!['orange', 'cream', 'mint', 'violet'].includes(stats.equipment.tint)) stats.equipment.tint = 'orange'
     if (stats.enabled && Number.isFinite(stats.lastSeenAt)) {
       const minutes = Math.min(1440, Math.max(0, Date.now() - stats.lastSeenAt) / 60_000)
       stats.hunger = clamp(stats.hunger - minutes * .18)
@@ -73,27 +68,26 @@ watch(petStats, () => {
 }, { deep: true })
 
 function reward(amount: number) {
+  const previousLevel = petStats.level
   petStats.xp += amount
   petStats.level = Math.floor(petStats.xp / XP_PER_LEVEL) + 1
+  if (petStats.level > previousLevel) petStats.skillPoints += petStats.level - previousLevel
 }
 export function gainPetXp(amount: number) { reward(Math.max(0, amount)) }
 export function setPetClass(value: PetClass) { petStats.class = value }
-export function setPetEquipment(slot: PetEquipmentSlot, value: PetEquipment[PetEquipmentSlot]) {
-  const unlocks: Record<PetEquipmentSlot, Record<string, number>> = {
-    hat: { none: 1, beanie: 1, helmet: 2, wizard: 3 },
-    weapon: { none: 1, sword: 2, staff: 3, wrench: 4 },
-    tint: { orange: 1, cream: 2, mint: 3, violet: 4 }
-  }
-  if ((unlocks[slot][String(value)] ?? Infinity) > petStats.level) return false
-  petStats.equipment[slot] = value as never
+export function setMagePath(value: MagePath) { petStats.magePath = value }
+export function spendPetSkillPoint() {
+  if (petStats.skillPoints <= 0) return false
+  petStats.skillPoints--
   return true
 }
 export function getPetCombatProfile() {
+  const rank = Math.max(0, petStats.level - 1)
   switch (petStats.class) {
-    case 'mage': return { damage: 1, interval: 850, criticalChance: .08, criticalDamage: 2 }
-    case 'rogue': return { damage: 1, interval: 1050, criticalChance: .32, criticalDamage: 3 }
-    case 'engineer': return { damage: 1, interval: 1250, criticalChance: .12, criticalDamage: 2 }
-    default: return { damage: 2, interval: 1450, criticalChance: .08, criticalDamage: 2 }
+    case 'mage': return { damage: petStats.magePath === 'fire' ? 2 + Math.floor(rank / 3) : 1 + Math.floor(rank / 4), interval: Math.max(540, 1050 - rank * 35), criticalChance: .08, criticalDamage: 2 }
+    case 'rogue': return { damage: 1 + Math.floor(rank / 4), interval: Math.max(520, 1050 - rank * 40), criticalChance: .22 + Math.min(.18, rank * .025), criticalDamage: 3 }
+    case 'engineer': return { damage: 1 + Math.floor(rank / 5), interval: Math.max(650, 1250 - rank * 35), criticalChance: .12, criticalDamage: 2 }
+    default: return { damage: 2 + Math.floor(rank / 3), interval: Math.max(850, 1450 - rank * 25), criticalChance: .08, criticalDamage: 2 }
   }
 }
 export function togglePet() { petStats.enabled = !petStats.enabled; petStats.lastSeenAt = Date.now() }
