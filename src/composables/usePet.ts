@@ -1,6 +1,6 @@
 import { reactive, watch } from 'vue'
 
-export type PetClass = 'guardian' | 'mage' | 'rogue' | 'engineer'
+export type PetClass = 'guardian' | 'mage' | 'rogue' | 'bandit'
 export type MagePath = 'fire' | 'water'
 export type PetFurColor = 'cream' | 'ginger' | 'gray' | 'black' | 'lavender' | 'mint'
 export type PetOutfit = 'none' | 'scarf' | 'cape' | 'crown' | 'flower'
@@ -49,7 +49,8 @@ function load(): PetStats {
     stats.energy = clamp(Number(stats.energy))
     stats.hunger = clamp(Number(stats.hunger))
     stats.name = typeof stats.name === 'string' && stats.name.trim() ? stats.name.slice(0, 24) : base.name
-    if (!['guardian', 'mage', 'rogue', 'engineer'].includes(stats.class)) stats.class = 'guardian'
+    if (stats.class === 'engineer') stats.class = 'bandit'
+    if (!['guardian', 'mage', 'rogue', 'bandit'].includes(stats.class)) stats.class = 'guardian'
     if (stats.enabled && Number.isFinite(stats.lastSeenAt)) {
       const minutes = Math.min(1440, Math.max(0, Date.now() - stats.lastSeenAt) / 60_000)
       stats.hunger = clamp(stats.hunger - minutes * .18)
@@ -87,7 +88,7 @@ export function getPetCombatProfile() {
   switch (petStats.class) {
     case 'mage': return { damage: petStats.magePath === 'fire' ? 2 + Math.floor(rank / 3) : 1 + Math.floor(rank / 4), interval: Math.max(540, 1050 - rank * 35), criticalChance: .08, criticalDamage: 2 }
     case 'rogue': return { damage: 1 + Math.floor(rank / 4), interval: Math.max(520, 1050 - rank * 40), criticalChance: .22 + Math.min(.18, rank * .025), criticalDamage: 3 }
-    case 'engineer': return { damage: 1 + Math.floor(rank / 5), interval: Math.max(650, 1250 - rank * 35), criticalChance: .12, criticalDamage: 2 }
+    case 'bandit': return { damage: 1 + Math.floor(rank / 5), interval: Math.max(650, 1250 - rank * 35), criticalChance: .12, criticalDamage: 2 }
     default: return { damage: 2 + Math.floor(rank / 3), interval: Math.max(850, 1450 - rank * 25), criticalChance: .08, criticalDamage: 2 }
   }
 }
