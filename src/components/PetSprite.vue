@@ -88,7 +88,7 @@ const style = computed<CSSProperties>(() => ({
 .pet-art{position:relative;width:100%;height:100%;transform-origin:50% 85%;filter:drop-shadow(0 8px 8px rgb(0 0 0/.12));--speed:var(--pet-speed,1)}
 .pet-cosmetic{position:absolute;z-index:2;pointer-events:none;line-height:1}
 .pet-cosmetic--hat{top:-3px;left:48%;font-size:25px;transform:translateX(-50%) rotate(-8deg)}
-.pet-cosmetic--weapon{right:2px;bottom:7px;width:25px;height:40px;transform:rotate(-18deg);overflow:visible}
+.pet-art .pet-cosmetic--weapon{right:2px;bottom:7px;width:25px;height:40px;transform:rotate(-18deg);overflow:visible}
 .pet-art svg{width:100%;height:100%;overflow:visible}
 .cat-tail,.cat-body,.cat-head,.leg,.pet-stars,.pet-play-toy{transform-box:fill-box}
 .cat-tail{transform-origin:100% 80%;animation:tail-sway calc(2.8s / var(--speed)) ease-in-out infinite}
