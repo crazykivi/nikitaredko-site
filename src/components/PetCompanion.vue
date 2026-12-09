@@ -521,7 +521,7 @@ function updateBattle(dt: number, now: number) {
     } else if (Math.abs(distance) > preferredRange + 50) {
       position.value.x = clamp(position.value.x + direction * 110 * dt, 8, bounds().right)
       mode.value = 'walk'
-    } else if (now >= current.nextAttackAt && !spellShot.value && !(petStats.magePath === 'fire' && petStats.level >= 8 && now >= nextFireUltimateAt)) {
+    } else if (now >= current.nextAttackAt && !spellShot.value && !(petStats.magePath === 'fire' && petStats.level >= 8 && petStats.energy >= 65 && now >= nextFireUltimateAt)) {
       const startX = position.value.x + (facingRight.value ? 86 : 18)
       const startY = position.value.y + 38
       const endX = current.x + 44
