@@ -287,40 +287,43 @@ function updateBattle(dt: number, now: number) {
     const progress = clamp((now - engineerStuntStartedAt) / duration, 0, 1)
     const smooth = (value: number) => value * value * (3 - 2 * value)
     const p = smooth(progress)
-    const base = enemyCenter
+    const base = (petCenter + enemyCenter) / 2
+    const span = clamp(Math.abs(distance) * .46, 88, 188)
     const floor = ground() + 20
+    const left = base - span
+    const right = base + span
     const choreography: Record<EngineerStunt, { x: number; y: number; mode: PetMode }[]> = {
       slip: [
-        { x: base - 118 + p * 132, y: floor - Math.sin(progress * Math.PI) * 28, mode: 'thrown' },
-        { x: base + 118 - p * 132, y: floor - Math.sin(progress * Math.PI) * 28, mode: 'zoomies' }
+        { x: left + p * span * 1.65, y: floor - Math.sin(progress * Math.PI) * 32, mode: 'thrown' },
+        { x: right - p * span * 1.65, y: floor - Math.sin(progress * Math.PI) * 26, mode: 'zoomies' }
       ],
       pileup: [
-        { x: base - 18, y: floor - Math.sin(progress * Math.PI) * 18, mode: 'dizzy' },
-        { x: base + 2, y: floor - 28 - Math.sin(progress * Math.PI) * 8, mode: 'thrown' }
+        { x: base - 34 + p * 22, y: floor - Math.sin(progress * Math.PI) * 22, mode: 'dizzy' },
+        { x: base + 34 - p * 22, y: floor - 24 - Math.sin(progress * Math.PI) * 12, mode: 'thrown' }
       ],
       spin: [
-        { x: base - 108 + p * 216, y: floor - Math.sin(progress * Math.PI) * 36, mode: 'zoomies' },
-        { x: base + 96 - p * 192, y: floor - Math.sin(progress * Math.PI) * 24, mode: 'attack' }
+        { x: left + p * span * 1.8, y: floor - Math.sin(progress * Math.PI) * 42, mode: 'zoomies' },
+        { x: right - p * span * 1.8, y: floor - Math.sin(progress * Math.PI) * 28, mode: 'attack' }
       ],
       launch: [
-        { x: base - 112 + p * 104, y: floor - Math.sin(progress * Math.PI) * 118, mode: 'thrown' },
-        { x: base + 54 - p * 16, y: floor - Math.sin(progress * Math.PI) * 20, mode: 'attack' }
+        { x: left + p * span * 1.45, y: floor - Math.sin(progress * Math.PI) * 126, mode: 'thrown' },
+        { x: right - p * span * .5, y: floor - Math.sin(progress * Math.PI) * 24, mode: 'attack' }
       ],
       pinball: [
-        { x: base - 100 + (progress < .5 ? p * 200 : 100 - (p - .5) * 200), y: floor - (progress < .5 ? progress * 2 : (1 - progress) * 2) * 54, mode: 'zoomies' },
-        { x: base + 92 - (progress < .5 ? p * 184 : 92 - (p - .5) * 184), y: floor - Math.sin(progress * Math.PI) * 32, mode: 'thrown' }
+        { x: left + (progress < .5 ? p * span * 1.8 : span * 1.8 - (p - .5) * span * 1.8), y: floor - Math.sin(progress * Math.PI) * 62, mode: 'zoomies' },
+        { x: right - (progress < .5 ? p * span * 1.8 : span * 1.8 - (p - .5) * span * 1.8), y: floor - Math.sin(progress * Math.PI) * 44, mode: 'thrown' }
       ],
       tumble: [
-        { x: base - 116 + p * 232, y: floor - Math.sin(progress * Math.PI) * 48, mode: 'thrown' },
-        { x: base + 116 - p * 232, y: floor - Math.sin(progress * Math.PI) * 42, mode: 'thrown' }
+        { x: left + p * span * 2, y: floor - Math.sin(progress * Math.PI) * 54, mode: 'thrown' },
+        { x: right - p * span * 2, y: floor - Math.sin(progress * Math.PI) * 48, mode: 'thrown' }
       ],
       stack: [
-        { x: base - 20, y: floor - 8, mode: 'attack' },
-        { x: base - 8, y: floor - 56 - Math.sin(progress * Math.PI) * 18, mode: 'thrown' }
+        { x: base - 24 + p * 16, y: floor - 8, mode: 'attack' },
+        { x: base + 18 - p * 12, y: floor - 58 - Math.sin(progress * Math.PI) * 22, mode: 'thrown' }
       ],
       ricochet: [
-        { x: base + 104 - p * 184, y: floor - Math.sin(progress * Math.PI) * 66, mode: 'thrown' },
-        { x: base - 104 + p * 184, y: floor - Math.sin(progress * Math.PI) * 50, mode: 'zoomies' }
+        { x: right - p * span * 1.9, y: floor - Math.sin(progress * Math.PI) * 72, mode: 'thrown' },
+        { x: left + p * span * 1.9, y: floor - Math.sin(progress * Math.PI) * 56, mode: 'zoomies' }
       ]
     }
     helpers.value = choreography[engineerStunt.value].map(helper => ({
@@ -464,7 +467,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-engineer-pal.pal-1.is-pileup,.pet-engineer-pal.pal-1.is-stack{z-index:3;animation-delay:.08s}
 @keyframes engineer-slip{0%,100%{transform:rotate(0)}35%{transform:rotate(38deg) scale(.9,1.08)}70%{transform:rotate(-18deg)}}
 @keyframes engineer-pileup{0%,100%{transform:translateY(0) rotate(0)}45%{transform:translateY(-16px) rotate(18deg)}70%{transform:translateY(4px) rotate(-12deg)}}
-@keyframes engineer-spin{0%,100%{transform:rotate(0)}45%{transform:rotate(95deg) scale(1.08)}75%{transform:rotate(-24deg)}}
+@keyframes engineer-spin{0%{transform:rotate(0) scale(1)}38%{transform:rotate(720deg) scale(1.12, .88)}72%{transform:rotate(1080deg) scale(.9,1.08)}100%{transform:rotate(1440deg) scale(1)}}
 @keyframes engineer-launch{0%,100%{transform:rotate(0)}45%{transform:rotate(32deg) scale(.88,1.12)}75%{transform:rotate(-12deg)}}
 @keyframes engineer-pinball{0%,100%{transform:rotate(0)}30%{transform:rotate(-42deg) scale(.9,1.08)}65%{transform:rotate(38deg)}}
 @keyframes engineer-tumble{0%,100%{transform:rotate(0)}50%{transform:rotate(170deg) scale(.94)}}
