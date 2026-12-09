@@ -27,8 +27,18 @@ const helperAttackPhase: ('idle' | 'outbound' | 'stunt' | 'returning')[] = ['idl
 const helperStuntStartedAt = [0, 0]
 const helperStuntUntil = [0, 0]
 const helperSpin = ref([0, 0])
+const banditSlashes = ref<{ id: number; x: number; y: number; angle: number }[]>([])
+let nextBanditSlashId = 0
+const banditSlashTimers: ReturnType<typeof setTimeout>[] = []
 let nextBanditAttackAt = 0
 let nextBanditHelperIndex = 0
+function spawnBanditSlash(x: number, y: number, direction: number) {
+  const id = ++nextBanditSlashId
+  banditSlashes.value.push({ id, x: clamp(x + direction * 20, 8, window.innerWidth - 52), y: y - 28, angle: direction > 0 ? -24 : 24 })
+  if (banditSlashes.value.length > 5) banditSlashes.value.shift()
+  const timer = setTimeout(() => { banditSlashes.value = banditSlashes.value.filter(slash => slash.id !== id) }, 390)
+  banditSlashTimers.push(timer)
+}
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const classes = [
   { id: 'guardian', name: 'Страж', icon: 'Щ', detail: 'Держит позицию и наносит тяжёлые удары' },
@@ -122,6 +132,7 @@ function updateBanditHelpers(dt: number, now: number) {
         const direction = enemy.value.x + 44 > helperBody.position.x ? 1 : -1
         const reachedEnemy = direction > 0 ? helperBody.position.x >= enemy.value.x - 18 : helperBody.position.x <= enemy.value.x + 72
         if (reachedEnemy) {
+          spawnBanditSlash(helperBody.position.x, ground() + 28, direction)
           damageEnemy(enemy.value, 7 + petStats.level * 2)
           helperAttackPhase[index] = 'stunt'
           helperBody.active.value = true
@@ -133,6 +144,7 @@ function updateBanditHelpers(dt: number, now: number) {
           if (helperAttackPhase[partner] === 'stunt') {
             helperStuntStartedAt[partner] = now
             helperStuntUntil[partner] = now + 1050
+            spawnBanditSlash(enemy.value.x + 44, ground() + 22, direction)
             damageEnemy(enemy.value, 9 + petStats.level * 2)
             say('КОМБО!')
           }
@@ -470,7 +482,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
@@ -485,6 +497,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
+      <div v-for="slash in banditSlashes" :key="slash.id" class="pet-bandit-slash" :style="{ left: slash.x + 'px', top: slash.y + 'px', '--slash-angle': slash.angle + 'deg' }" aria-hidden="true"><i /><i /><i /></div>
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="petStats.class === 'bandit' && !drag && !body.active.value">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-bandit-pal" :class="['is-' + banditStunt, 'pal-' + index, { 'is-spinning': helper.mode === 'attack' }]" :style="{ left: helper.x + 'px', top: helper.y + 'px', rotate: helperSpin[index] + 'deg' }">
@@ -553,7 +566,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
 .pet-bandit-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18));transform-origin:50% 85%}
-.pet-bandit-pal.is-slip{animation:bandit-slip .72s ease-out both}
+.pet-bandit-slash{position:absolute;width:42px;height:34px;z-index:4;pointer-events:none;transform:rotate(var(--slash-angle));filter:drop-shadow(0 1px 2px rgb(0 0 0/.28));animation:bandit-slash-hit .36s cubic-bezier(.15,.8,.25,1) both}.pet-bandit-slash i{position:absolute;left:5px;top:50%;width:32px;height:4px;border-radius:100%;background:linear-gradient(90deg,transparent 0%,#fff5cf 18%,#f6c76f 54%,#fff 78%,transparent 100%);box-shadow:0 0 5px rgb(255 202 111/.8);transform:rotate(-28deg) scaleX(.1);transform-origin:left center}.pet-bandit-slash i:nth-child(2){top:35%;left:10px;width:25px;transform:rotate(-48deg) scaleX(.1)}.pet-bandit-slash i:nth-child(3){top:66%;left:8px;width:27px;transform:rotate(-10deg) scaleX(.1)}@keyframes bandit-slash-hit{0%{opacity:0;scale:.35}18%{opacity:1;scale:1.12}65%{opacity:1}100%{opacity:0;scale:1.28;translate:0 -9px}}.pet-bandit-slash i{animation:bandit-slash-streak .3s ease-out both}@keyframes bandit-slash-streak{0%{transform:rotate(-28deg) scaleX(.05)}35%{transform:rotate(-28deg) scaleX(1.12)}100%{transform:rotate(-28deg) scaleX(.65)}}.pet-bandit-pal.is-slip{animation:bandit-slip .72s ease-out both}
 .pet-bandit-pal.is-pileup{animation:bandit-pileup .85s ease-in-out both}
 .pet-bandit-pal.is-spin{animation:bandit-spin 1.05s ease-in-out both}
 .pet-bandit-pal.is-launch{animation:bandit-launch .78s cubic-bezier(.2,.8,.2,1) both}
