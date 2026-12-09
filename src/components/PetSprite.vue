@@ -4,15 +4,19 @@ import { computed, useId, type CSSProperties } from 'vue'
 export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast' | 'exhausted'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
 export type PetClassLook = 'guardian' | 'mage' | 'rogue' | 'engineer'
+export type PetFurColor = 'cream' | 'ginger' | 'gray' | 'black' | 'lavender' | 'mint'
+export type PetOutfit = 'none' | 'scarf' | 'cape' | 'crown' | 'flower'
 
-const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; speed?: number; face?: PetFace; petClass?: PetClassLook; magePath?: 'fire' | 'water'; level?: number }>(), {
+const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; speed?: number; face?: PetFace; petClass?: PetClassLook; magePath?: 'fire' | 'water'; level?: number; furColor?: PetFurColor; outfit?: PetOutfit }>(), {
   facingRight: true,
   speed: 1,
   face: 'neutral',
-  petClass: 'guardian', magePath: 'fire', level: 1
+  petClass: 'guardian', magePath: 'fire', level: 1, furColor: 'cream', outfit: 'none'
 })
 const uid = `pet-${useId().replace(/:/g, '')}`
-const fur = computed(() => ({ guardian: ['#e1e7eb', '#9baab4', '#596b78'], mage: ['#fff0d8', '#d2c0ed', '#8b72b5'], rogue: ['#b8b8b4', '#64656b', '#34363d'], engineer: ['#ffd09a', '#d88b52', '#925333'] })[props.petClass])
+const fur = computed(() => ({
+  cream: ['#fff0d8', '#d7b994', '#9b785e'], ginger: ['#ffd09a', '#df9254', '#9b5631'], gray: ['#e1e7eb', '#9baab4', '#596b78'], black: ['#9a9ba8', '#555663', '#292a35'], lavender: ['#f1e7ff', '#c4a9df', '#80659e'], mint: ['#d9f1df', '#91bca1', '#527b67']
+})[props.furColor])
 const style = computed<CSSProperties>(() => ({
   transform: 'scaleX(var(--pet-direction, 1))',
   '--pet-speed': String(Math.max(.35, Math.min(2.5, props.speed)))
@@ -57,6 +61,10 @@ const style = computed<CSSProperties>(() => ({
         <path d="M56 69 37 66m20 9-17 4m68-10 19-3m-19 9 17 4" fill="none" stroke="#a76b43" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
         <ellipse cx="55" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/><ellipse cx="108" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/>
       </g>
+      <g v-if="outfit === 'scarf'" class="pet-outfit"><path d="M48 82Q80 98 113 82L108 94Q80 108 52 94Z" fill="#d95f62" stroke="#8f373e" stroke-width="2.5"/><path d="M101 91 108 116 96 119 91 96Z" fill="#d95f62" stroke="#8f373e" stroke-width="2"/></g>
+      <g v-else-if="outfit === 'cape'" class="pet-outfit"><path d="M49 73Q80 88 111 73L126 118Q80 135 34 118Z" fill="#526b9d" stroke="#34466e" stroke-width="3"/><path d="M49 78Q80 94 111 78" fill="none" stroke="#a8b8df" stroke-width="3"/></g>
+      <g v-else-if="outfit === 'crown'" class="pet-outfit"><path d="m55 35 5-20 15 13 10-17 11 18 12-12 3 22Z" fill="#e9bd55" stroke="#9b7028" stroke-width="2.5"/><path d="M58 34h50" stroke="#fff0ad" stroke-width="3"/></g>
+      <g v-else-if="outfit === 'flower'" class="pet-outfit"><g transform="translate(111 29)"><circle cy="-7" r="6" fill="#f28ca7"/><circle cx="7" r="6" fill="#f28ca7"/><circle cy="7" r="6" fill="#f28ca7"/><circle cx="-7" r="6" fill="#f28ca7"/><circle r="4" fill="#f6d46e"/></g></g>
       <g v-if="petClass === 'guardian'" class="class-gear class-gear--guardian">
         <path d="M67 17 80 9 93 17 90 29H70Z" fill="#d7e2e8" stroke="#596b78" stroke-width="2.5"/>
         <path d="M80 13V27" stroke="#718a98" stroke-width="3"/>
@@ -96,6 +104,7 @@ const style = computed<CSSProperties>(() => ({
 .pet-art{position:relative;width:100%;height:100%;transform-origin:50% 85%;filter:drop-shadow(0 8px 8px rgb(0 0 0/.12));--speed:var(--pet-speed,1)}
 .pet-art svg{width:100%;height:100%;overflow:visible}
 .class-gear{transform-box:fill-box;transform-origin:50% 50%}
+.pet-outfit{transform-box:fill-box;transform-origin:50% 50%}
 .pet-art--attack .class-gear--rogue{animation:weapon-strike .32s ease-in-out}
 .pet-art--cast .class-gear--mage{animation:magic-cast .42s ease-in-out}
 .pet-art--attack .class-gear--guardian{animation:shield-guard .38s ease-in-out}
