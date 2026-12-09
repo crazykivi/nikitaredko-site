@@ -2,6 +2,8 @@ import { reactive, watch } from 'vue'
 
 export type PetClass = 'guardian' | 'mage' | 'rogue' | 'engineer'
 export type MagePath = 'fire' | 'water'
+export type PetFurColor = 'cream' | 'ginger' | 'gray' | 'black' | 'lavender' | 'mint'
+export type PetOutfit = 'none' | 'scarf' | 'cape' | 'crown' | 'flower'
 export interface PetStats {
   enabled: boolean
   name: string
@@ -12,24 +14,26 @@ export interface PetStats {
   xp: number
   class: PetClass
   magePath: MagePath
+  furColor: PetFurColor
+  outfit: PetOutfit
   lastSeenAt: number
   lastFedAt: number
   lastPetAt: number
 }
 
-const STORAGE_KEY = 'nikitaredko.pet.v4'
+const STORAGE_KEY = 'nikitaredko.pet.v5'
 const XP_PER_LEVEL = 60
 const clamp = (value: number) => Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0))
 const defaults = (): PetStats => ({
   enabled: false, name: 'Кодик', mood: 78, energy: 82, hunger: 68,
-  level: 1, xp: 0, class: 'guardian', magePath: 'fire',
+  level: 1, xp: 0, class: 'guardian', magePath: 'fire', furColor: 'cream', outfit: 'none',
   lastSeenAt: Date.now(), lastFedAt: 0, lastPetAt: 0
 })
 
 function load(): PetStats {
   if (typeof window === 'undefined') return defaults()
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('nikitaredko.pet.v3') ?? localStorage.getItem('nikitaredko.pet.v2') ?? localStorage.getItem('nikitaredko.pet.v1')
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('nikitaredko.pet.v4') ?? localStorage.getItem('nikitaredko.pet.v3') ?? localStorage.getItem('nikitaredko.pet.v2') ?? localStorage.getItem('nikitaredko.pet.v1')
     if (!raw) return defaults()
     const value = JSON.parse(raw) as Partial<PetStats> & { equipment?: unknown }
     const base = defaults()
@@ -37,7 +41,9 @@ function load(): PetStats {
     const stats: PetStats = {
       ...base, ...value, xp,
       level: Math.floor(xp / XP_PER_LEVEL) + 1,
-      magePath: value.magePath === 'water' ? 'water' : 'fire'
+      magePath: value.magePath === 'water' ? 'water' : 'fire',
+      furColor: ['cream', 'ginger', 'gray', 'black', 'lavender', 'mint'].includes(value.furColor as string) ? value.furColor as PetFurColor : 'cream',
+      outfit: ['none', 'scarf', 'cape', 'crown', 'flower'].includes(value.outfit as string) ? value.outfit as PetOutfit : 'none'
     }
     stats.mood = clamp(Number(stats.mood))
     stats.energy = clamp(Number(stats.energy))
@@ -72,6 +78,10 @@ function reward(amount: number) {
 export function gainPetXp(amount: number) { reward(Math.max(0, amount)) }
 export function setPetClass(value: PetClass) { petStats.class = value }
 export function setMagePath(value: MagePath) { petStats.magePath = value }
+export function setPetAppearance(value: { furColor?: PetFurColor; outfit?: PetOutfit }) {
+  if (value.furColor) petStats.furColor = value.furColor
+  if (value.outfit) petStats.outfit = value.outfit
+}
 export function getPetCombatProfile() {
   const rank = Math.max(0, petStats.level - 1)
   switch (petStats.class) {
