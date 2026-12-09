@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, useId, type CSSProperties } from 'vue'
 
-export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast'
+export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast' | 'exhausted'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
 export type PetClassLook = 'guardian' | 'mage' | 'rogue' | 'engineer'
 
@@ -137,6 +137,9 @@ const style = computed<CSSProperties>(() => ({
 .pet-art--attack .leg-front-right{animation:play-paw calc(.35s / var(--speed)) ease-in-out 2}
 .pet-art--happy .pet-sparkles{opacity:1;animation:sparkle calc(1.2s / var(--speed)) ease-in-out infinite}
 .pet-art--landing .cat-body{animation:land-squash .28s ease-out}
+.pet-art--exhausted .cat-body{transform-origin:50% 100%;animation:exhausted-collapse .55s ease-out forwards}
+.pet-art--exhausted .cat-head{animation:exhausted-head .55s ease-out forwards}
+.pet-art--exhausted .leg{animation:dangle .55s ease-out forwards}
 .pet-sparkles,.pet-stars,.pet-zzz,.pet-play-toy{opacity:0}
 .pet-art--sleep .pet-zzz,.pet-art--dizzy .pet-stars,.pet-art--play .pet-play-toy{opacity:1}
 @keyframes blink{0%,91%,100%{transform:scaleY(1)}94%,97%{transform:scaleY(.12)}}
@@ -168,5 +171,7 @@ const style = computed<CSSProperties>(() => ({
 @keyframes magic-cast{0%,100%{transform:translateY(0)}45%{transform:translateY(-5px) scale(1.05)}}
 @keyframes sparkle{0%,100%{transform:scale(.6);opacity:0}40%,70%{transform:scale(1);opacity:1}}
 @keyframes land-squash{0%{transform:scale(1.18,.78)}65%{transform:scale(.92,1.08)}100%{transform:scale(1)}}
+@keyframes exhausted-collapse{to{transform:translateY(12px) scale(1.12,.72)}}
+@keyframes exhausted-head{to{transform:translateY(12px) rotate(16deg)}}
 @media(prefers-reduced-motion:reduce){.pet-art *{animation:none!important;transition:none!important}}
 </style>
