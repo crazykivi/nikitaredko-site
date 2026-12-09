@@ -181,8 +181,9 @@ function updateBattle(dt: number, now: number) {
     // The mage keeps distance and casts instead of chasing into melee.
     facingRight.value = direction > 0
     const preferredRange = 190
-    if (Math.abs(distance) < preferredRange - 24) {
-      position.value.x = clamp(position.value.x - direction * 145 * dt, 8, bounds().right)
+    const retreatX = clamp(position.value.x - direction * 145 * dt, 8, bounds().right)
+    if (Math.abs(distance) < preferredRange - 24 && retreatX !== position.value.x) {
+      position.value.x = retreatX
       mode.value = 'walk'
     } else if (Math.abs(distance) > preferredRange + 50) {
       position.value.x = clamp(position.value.x + direction * 110 * dt, 8, bounds().right)
