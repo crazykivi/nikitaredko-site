@@ -72,11 +72,6 @@ function reward(amount: number) {
 export function gainPetXp(amount: number) { reward(Math.max(0, amount)) }
 export function setPetClass(value: PetClass) { petStats.class = value }
 export function setMagePath(value: MagePath) { petStats.magePath = value }
-export function spendPetSkillPoint() {
-  if (petStats.skillPoints <= 0) return false
-  petStats.skillPoints--
-  return true
-}
 export function getPetCombatProfile() {
   const rank = Math.max(0, petStats.level - 1)
   switch (petStats.class) {
