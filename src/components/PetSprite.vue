@@ -123,6 +123,7 @@ const style = computed<CSSProperties>(() => ({
 .pet-art--happy .cat-head{animation:cat-happy calc(.45s / var(--speed)) ease-in-out 3}
 .pet-art--attack .cat-head{animation:cat-happy calc(.22s / var(--speed)) ease-in-out 2}
 .pet-art--attack .leg-front-right{animation:play-paw calc(.35s / var(--speed)) ease-in-out 2}
+.pet-art--attack .pet-cosmetic--weapon{animation:weapon-strike .38s ease-in-out}
 .pet-art--happy .pet-sparkles{opacity:1;animation:sparkle calc(1.2s / var(--speed)) ease-in-out infinite}
 .pet-art--landing .cat-body{animation:land-squash .28s ease-out}
 .pet-sparkles,.pet-stars,.pet-zzz,.pet-play-toy{opacity:0}
@@ -151,6 +152,7 @@ const style = computed<CSSProperties>(() => ({
 @keyframes dizzy-head{to{transform:rotate(7deg)}}
 @keyframes stars-orbit{to{transform:rotate(360deg)}}
 @keyframes cat-happy{50%{transform:rotate(-8deg) translateY(-4px)}}
+@keyframes weapon-strike{0%,100%{transform:rotate(-18deg)}45%{transform:rotate(34deg) translate(-4px,-5px)}}
 @keyframes sparkle{0%,100%{transform:scale(.6);opacity:0}40%,70%{transform:scale(1);opacity:1}}
 @keyframes land-squash{0%{transform:scale(1.18,.78)}65%{transform:scale(.92,1.08)}100%{transform:scale(1)}}
 @media(prefers-reduced-motion:reduce){.pet-art *{animation:none!important;transition:none!important}}
