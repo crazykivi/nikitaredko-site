@@ -1,4 +1,3 @@
-<script setup lang="ts">
 import { reactive, ref } from 'vue'
 
 export interface PetPhysicsBounds {
@@ -141,4 +140,3 @@ export function usePetBody() {
 
   return { position, velocity, rotation, squash, airborne, active, impact, setPosition, setCallbacks, launch, stop, step }
 }
-</script>
