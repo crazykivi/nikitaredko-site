@@ -273,7 +273,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div>
-      <div v-if="enemy && petStats.class === 'engineer'" class="pet-engineer-pals" :style="{ transform: `translate3d(${position.x - 15}px,${position.y + 45}px,0)` }"><PetSprite mode="attack" :facing-right="facingRight"/><PetSprite mode="attack" :facing-right="facingRight"/></div>
+      <div v-if="enemy && petStats.class === 'engineer'" class="pet-engineer-pals" :style="{ transform: `translate3d(${position.x - 15}px,${position.y + 45}px,0)` }"><PetSprite :key="`left-${enemy.hp}`" mode="attack" :facing-right="facingRight"/><PetSprite :key="`right-${enemy.hp}`" mode="attack" :facing-right="facingRight"/></div>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :look="petStats.equipment" />
