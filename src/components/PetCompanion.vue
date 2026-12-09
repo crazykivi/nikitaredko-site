@@ -272,7 +272,11 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div>
-      <div v-if="enemy && petStats.class === 'engineer'" class="pet-engineer-pals" :style="{ transform: `translate3d(${position.x - 15}px,${position.y + 45}px,0)` }"><PetSprite :key="`left-${enemy.hp}`" mode="attack" :facing-right="facingRight"/><PetSprite :key="`right-${enemy.hp}`" mode="attack" :facing-right="facingRight"/></div>
+      <template v-if="enemy && petStats.class === 'engineer'">
+        <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
+          <PetSprite mode="zoomies" pet-class="engineer" :level="petStats.level" />
+        </div>
+      </template>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" />
@@ -329,6 +333,16 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
 .pet-engineer-pals{position:absolute;left:0;top:0;z-index:2;display:flex;gap:46px;width:104px;height:58px;pointer-events:none}
 .pet-engineer-pals>div{width:42px;height:42px;filter:drop-shadow(0 3px 3px rgb(0 0 0/.15))}
+.pet-engineer-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18))}
+.pet-engineer-pal .pet-art{width:54px;height:54px}
+.pet-companion__path-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.pet-companion__path-grid button{padding:9px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--foreground);font-size:11px;font-weight:650;cursor:pointer}
+.pet-companion__path-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12)}
+.pet-companion__path-grid button:disabled{opacity:.35;cursor:not-allowed}
+.pet-companion__progression{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.pet-companion__progression p,.pet-companion__unlock,.pet-companion__skill-points{margin:0;color:var(--muted);font-size:10px;line-height:1.5}
+.pet-companion__unlock{padding:9px;border-radius:9px;background:color-mix(in srgb,var(--foreground) 5%,transparent)}
+.pet-companion__skill-points{font-variant-numeric:tabular-nums}
 .pet-companion__character{position:absolute;top:0;left:0;width:104px;height:104px;padding:0;border:0;background:transparent;cursor:grab;pointer-events:auto;touch-action:none;user-select:none;will-change:transform;transition:filter .2s}
 .pet-companion__character:active{cursor:grabbing}
 .pet-companion__character:focus-visible,.pet-companion__restore:focus-visible,.pet-companion__panel button:focus-visible{outline:2px solid #d9954e;outline-offset:4px}
