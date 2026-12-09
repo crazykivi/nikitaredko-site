@@ -66,7 +66,6 @@ watch(petStats, () => {
 }, { deep: true })
 
 function reward(amount: number) {
-  const previousLevel = petStats.level
   petStats.xp += amount
   petStats.level = Math.floor(petStats.xp / XP_PER_LEVEL) + 1
 }
