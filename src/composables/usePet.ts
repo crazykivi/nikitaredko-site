@@ -49,7 +49,7 @@ function load(): PetStats {
     stats.energy = clamp(Number(stats.energy))
     stats.hunger = clamp(Number(stats.hunger))
     stats.name = typeof stats.name === 'string' && stats.name.trim() ? stats.name.slice(0, 24) : base.name
-    if (stats.class === 'engineer') stats.class = 'bandit'
+    if ((value as { class?: string }).class === 'engineer') stats.class = 'bandit'
     if (!['guardian', 'mage', 'rogue', 'bandit'].includes(stats.class)) stats.class = 'guardian'
     if (stats.enabled && Number.isFinite(stats.lastSeenAt)) {
       const minutes = Math.min(1440, Math.max(0, Date.now() - stats.lastSeenAt) / 60_000)
