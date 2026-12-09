@@ -357,8 +357,6 @@ function updateBattle(dt: number, now: number) {
         nextEngineerAttackAt = now + 220
       }
     }
-      current.nextAttackAt = nextEngineerStuntAt
-    }
   } else {
     // The guardian commits to an over-the-top shield-first shoulder charge.
     facingRight.value = direction > 0
