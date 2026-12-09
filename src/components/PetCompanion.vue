@@ -67,6 +67,10 @@ const psiUltimate = ref(false)
 const psiFlight = ref(false)
 const psiDebris = ref<{ id: number; kind: 'pebble' | 'rock' | 'boulder' | 'branch'; x: number; y: number; dx: number; dy: number; spin: number }[]>([])
 const psiWords = ref<{ id: number; text: string; x: number; y: number; dx: number; dy: number; spin: number }[]>([])
+const psiTextMasks: HTMLElement[] = []
+let psiEnemyHop = 0
+let psiEnemyDashUntil = 0
+let psiEnemyNextDashAt = 0
 let psiFlightTarget = { x: 0, y: 0 }
 let psiNextFlightTargetAt = 0
 let nextPsiDebrisId = 0
@@ -80,7 +84,7 @@ let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
 const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'exhausted' ? 'sleep' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
 const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
-const enemyTransform = computed(() => enemy.value ? `translate3d(${enemy.value.x + psiEnemyOffset}px,${Math.max(72, ground() + 4 - (enemy.value.lifted ? 78 : 0))}px,0) rotate(${psiEnemyOffset * .18}deg) scale(${enemy.value.lifted ? 1.08 : 1})` : '')
+const enemyTransform = computed(() => enemy.value ? `translate3d(${enemy.value.x + psiEnemyOffset}px,${Math.max(54, ground() + 4 - (enemy.value.lifted ? 78 : 0) - (petStats.class === 'psionic' ? Math.abs(Math.sin(performance.now() / 145)) * 13 : 0))}px,0) rotate(${psiEnemyOffset * .18 + (petStats.class === 'psionic' ? Math.sin(performance.now() / 210) * 7 : 0)}deg) scale(${enemy.value.lifted ? 1.08 : 1})` : '')
 function psiTimeout(callback: () => void, delay: number) { const timer = setTimeout(() => { const index = psiTimers.indexOf(timer); if (index >= 0) psiTimers.splice(index, 1); callback() }, delay); psiTimers.push(timer); return timer }
 function throwPsiDebris(current: NonNullable<typeof enemy.value>, kind: 'pebble' | 'rock' | 'boulder' | 'branch', delay: number, damage: number) {
   psiTimeout(() => {
@@ -97,15 +101,56 @@ function throwPsiDebris(current: NonNullable<typeof enemy.value>, kind: 'pebble'
     }, 560)
   }, delay)
 }
-function throwPsiWord(current: NonNullable<typeof enemy.value>, text: string, delay: number, damage: number) {
+function stealScreenWord() {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement
+      if (!parent || !node.textContent?.trim() || parent.closest('.pet-companion,script,style,noscript,textarea,input,select,option,[aria-hidden="true"]')) return NodeFilter.FILTER_REJECT
+      return NodeFilter.FILTER_ACCEPT
+    }
+  })
+  const candidates: { node: Text; start: number; end: number; word: string; rect: DOMRect; background: string }[] = []
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    const source = node.textContent ?? ''
+    const regex = /[\\p{L}\\p{N}]{2,}(?:[!?.,:—-][\\p{L}\\p{N}]+)?/gu
+    let match: RegExpExecArray | null
+    while ((match = regex.exec(source))) {
+      const range = document.createRange()
+      range.setStart(node, match.index)
+      range.setEnd(node, match.index + match[0].length)
+      const rect = range.getBoundingClientRect()
+      if (rect.width < 5 || rect.height < 6 || rect.bottom < 0 || rect.top > window.innerHeight || rect.right < 0 || rect.left > window.innerWidth) continue
+      let ancestor: HTMLElement | null = node.parentElement
+      let background = 'var(--background)'
+      while (ancestor) {
+        const color = getComputedStyle(ancestor).backgroundColor
+        if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') { background = color; break }
+        ancestor = ancestor.parentElement
+      }
+      candidates.push({ node: node as Text, start: match.index, end: match.index + match[0].length, word: match[0], rect, background })
+    }
+  }
+  if (!candidates.length) return null
+  const picked = candidates[Math.floor(Math.random() * candidates.length)]
+  const mask = document.createElement('span')
+  Object.assign(mask.style, { position: 'fixed', left: picked.rect.left + 'px', top: picked.rect.top + 'px', width: picked.rect.width + 'px', height: picked.rect.height + 'px', background: picked.background, zIndex: '43', pointerEvents: 'none', transition: 'opacity .45s ease', opacity: '1' })
+  document.body.appendChild(mask)
+  psiTextMasks.push(mask)
+  psiTimeout(() => { mask.style.opacity = '0'; psiTimeout(() => { mask.remove(); const index = psiTextMasks.indexOf(mask); if (index >= 0) psiTextMasks.splice(index, 1) }, 480) }, 1450)
+  return { text: picked.word, x: picked.rect.left, y: picked.rect.top }
+}
+function throwPsiWord(current: NonNullable<typeof enemy.value>, fallback: string, delay: number, damage: number) {
   psiTimeout(() => {
     if (enemy.value !== current || current.phase === 'defeated') return
+    const source = stealScreenWord()
+    const text = source?.text ?? fallback
     const id = ++nextPsiDebrisId
-    const startX = position.value.x + (facingRight.value ? 76 : 20)
-    const startY = position.value.y + 22
+    const startX = source?.x ?? position.value.x + (facingRight.value ? 76 : 20)
+    const startY = source?.y ?? position.value.y + 22
     const targetX = current.x + 40
     const targetY = ground() - 36
-    psiWords.value.push({ id, text, x: startX, y: startY, dx: targetX - startX, dy: targetY - startY, spin: (id % 2 ? 1 : -1) * 12 })
+    psiWords.value.push({ id, text, x: startX, y: startY, dx: targetX - startX, dy: targetY - startY, spin: (id % 2 ? 1 : -1) * (8 + Math.random() * 12) })
     psiTimeout(() => {
       psiWords.value = psiWords.value.filter(item => item.id !== id)
       if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, damage)
@@ -439,24 +484,38 @@ function updateBattle(dt: number, now: number) {
       projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 1350)
     }
   } else if (archetype === 'psionic') {
-    // The psionic stays airborne and roams in a loose figure-eight, attacking from range.
+    // The psionic is a roaming aerial artillery platform; the enemy actively dodges and counter-rushes.
     psiFlight.value = true
     if (now >= psiNextFlightTargetAt) {
       psiFlightTarget = {
         x: clamp(24 + Math.random() * Math.max(1, window.innerWidth - 152), 8, bounds().right),
-        y: clamp(105 + Math.random() * Math.max(1, ground() - 235), 78, ground() - 125)
+        y: clamp(88 + Math.random() * Math.max(1, ground() - 205), 68, ground() - 118)
       }
-      psiNextFlightTargetAt = now + 1050 + Math.random() * 850
+      psiNextFlightTargetAt = now + 780 + Math.random() * 920
     }
     const dx = psiFlightTarget.x - position.value.x
     const dy = psiFlightTarget.y - position.value.y
-    const travel = Math.min(1, dt * 2.7)
+    const travel = Math.min(1, dt * 3.2)
     position.value.x = clamp(position.value.x + dx * travel, 8, bounds().right)
-    position.value.y = clamp(position.value.y + dy * travel + Math.sin(now / 170) * 24 * dt, 76, ground() - 105)
+    position.value.y = clamp(position.value.y + dy * travel + Math.sin(now / 135) * 32 * dt, 68, ground() - 112)
+    body.rotation.value = clamp(dx * .16, -27, 27)
+
+    if (!current.frozen) {
+      if (now >= psiEnemyNextDashAt) {
+        const away = current.x + 44 < position.value.x + size / 2 ? -1 : 1
+        const panicTarget = clamp(current.x + away * (130 + Math.random() * 210), 8, window.innerWidth - 96)
+        current.psiTargetX = panicTarget
+        psiEnemyDashUntil = now + 380 + Math.random() * 240
+        psiEnemyNextDashAt = now + 1250 + Math.random() * 1100
+      }
+      const enemyDirection = current.psiTargetX >= current.x ? 1 : -1
+      const enemySpeed = now < psiEnemyDashUntil ? 390 : 145
+      current.x = clamp(current.x + enemyDirection * enemySpeed * dt, 8, window.innerWidth - 96)
+      if (Math.abs(current.psiTargetX - current.x) < 8) current.psiTargetX = clamp(current.x + (Math.random() > .5 ? 1 : -1) * (90 + Math.random() * 160), 8, window.innerWidth - 96)
+    }
     const movingDistance = current.x + 44 - (position.value.x + size / 2)
     facingRight.value = movingDistance > 0
     mode.value = now >= current.nextAttackAt ? 'cast' : 'zoomies'
-    body.rotation.value = clamp(dx * .12, -22, 22)
     if (now >= current.nextAttackAt) {
       const ultimate = petStats.level >= 8 && now >= nextPsiUltimateAt
       current.nextAttackAt = now + (ultimate ? 6100 : 2850)
@@ -468,7 +527,7 @@ function updateBattle(dt: number, now: number) {
         psiChaosAttack(current, true)
         psiTimeout(() => { psiUltimate.value = false; psiShield.value = false }, 1900)
       } else {
-        const lines = ['ТЕБЕ ПИСЕЦ', '404: ПОЩАДА НЕ НАЙДЕНА', 'ЛОВИ БУЛЫЖНИК', 'ОТМЕНА РЕАЛЬНОСТИ']
+        const lines = ['ЭЙ, НЕ УБЕГАЙ', 'ЛОВИ СЛОВО', '404: ТЫ НЕ УЙДЁШЬ', 'ОТМЕНА РЕАЛЬНОСТИ']
         say(lines[Math.floor(Math.random() * lines.length)])
         psiChaosAttack(current, false)
       }
@@ -533,7 +592,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { psiTimers.splice(0).forEach(clearTimeout); psiDebris.value = []; psiWords.value = []; psiFlight.value = false; psiEnemyOffset = 0; psiNextFlightTargetAt = 0; banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { psiTimers.splice(0).forEach(clearTimeout); psiDebris.value = []; psiWords.value = []; psiTextMasks.splice(0).forEach(mask => mask.remove()); psiFlight.value = false; psiEnemyOffset = 0; psiNextFlightTargetAt = 0; psiEnemyDashUntil = 0; psiEnemyNextDashAt = 0; banditSlashTimers.splice(0).forEach(clearTimeout); banditSlashes.value = []; cancelAnimationFrame(raf); helperAttackPhase[0] = 'idle'; helperAttackPhase[1] = 'idle'; raf = 0; body.stop(); helperBodies.forEach(helperBody => helperBody.stop()); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; fireExplosion.value = false; psiShield.value = false; psiUltimate.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
