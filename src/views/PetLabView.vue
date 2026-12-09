@@ -75,7 +75,7 @@ onBeforeUnmount(() => { cancelAnimationFrame(raf); body.stop() })
       <div class="pet-lab__throws">
         <button @click="throwPet(650,-520)">Бросить ↗</button><button @click="throwPet(-720,-300)">Бросить ↖</button><button @click="throwPet(120, -950)">Подбросить ↑</button><button @click="throwPet(1050,-160)">Сильно →</button>
       </div>
-      <p class="pet-lab__hint">Можно также перетаскивать кота в тестовой области и отпускать. В основном компаньоне работает тот же физический модуль.</p>
+      <p class="pet-lab__hint">Кнопки запускают разные траектории и силу броска. В основном компаньоне работает тот же физический модуль.</p>
     </section>
   </main>
 </template>
