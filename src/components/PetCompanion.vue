@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PetSprite, { type PetMode } from './PetSprite.vue'
 import PetBattleEnemy from './PetBattleEnemy.vue'
 import { usePetBody } from '../composables/usePetBody'
-import { feedPet, gainPetXp, getPetCombatProfile, petPet, petStats, setPetClass, setPetEquipment, tickPet, togglePet, type PetClass, type PetEquipmentSlot } from '../composables/usePet'
+import { feedPet, gainPetXp, petPet, petStats, setPetClass, setPetEquipment, tickPet, togglePet, type PetClass, type PetEquipmentSlot } from '../composables/usePet'
 
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
@@ -28,7 +28,6 @@ const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targe
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }]
 const spellShot = ref<{ x: number; y: number; dx: number; dy: number } | null>(null)
 let projectileTimer: ReturnType<typeof setTimeout> | undefined
-let rogueDashUntil = 0
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
 let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
@@ -211,7 +210,6 @@ function updateBattle(dt: number, now: number) {
       const step = Math.min(Math.abs(distance) - 78, 430 * dt)
       position.value.x = clamp(position.value.x + direction * step, 8, bounds().right)
       position.value.y = ground() - 38 * Math.max(0, Math.sin((now % 420) / 420 * Math.PI * 2))
-      rogueDashUntil = now + 260
     } else {
       position.value.y = ground()
       if (now >= current.nextAttackAt) {
@@ -242,6 +240,8 @@ function updateBattle(dt: number, now: number) {
       modeUntil = now + 420
       damageEnemy(current, 3)
       current.nextAttackAt = now + 1450
+    } else if (now > modeUntil) {
+      mode.value = 'defend'
     }
   }
   if (now > modeUntil && mode.value === 'attack') mode.value = 'idle'
