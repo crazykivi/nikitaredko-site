@@ -20,7 +20,7 @@ const classes = [
   { id: 'rogue', name: 'Разбойник', icon: '↗', detail: 'Прыгает к цели и наносит быстрые удары' },
   { id: 'engineer', name: 'Инженер', icon: '⚙', detail: 'Вызывает двух мини-котят-помощников' }
 ] as const
-const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды замедляют врагов, а с 4 уровня замораживают их.' }] as const
+const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды, а с 4 уровня — короткая заморозка цели.' }] as const
 type EnemyKind = 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'
 const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number; frozen: boolean } | null>(null)
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }, { kind: 'crawler', hp: 4 }, { kind: 'buffer', hp: 9 }]
@@ -199,7 +199,7 @@ function updateBattle(dt: number, now: number) {
       current.nextAttackAt = now + 1050
       clearTimeout(projectileTimer)
       projectileTimer = setTimeout(() => {
-        if (enemy.value === current && current.phase !== 'defeated') { damageEnemy(current, petStats.magePath === 'fire' ? 2 + Math.floor((petStats.level - 1) / 3) : 1 + Math.floor((petStats.level - 1) / 4)); if (petStats.magePath === 'water' && petStats.level >= 4) { current.frozen = true; current.nextAttackAt += 1600; setTimeout(() => { if (enemy.value === current) current.frozen = false }, 1600) } }
+        if (enemy.value === current && current.phase !== 'defeated') { damageEnemy(current, petStats.magePath === 'fire' ? 2 + Math.floor((petStats.level - 1) / 3) : 1 + Math.floor((petStats.level - 1) / 4)); if (petStats.magePath === 'water' && petStats.level >= 4) { current.frozen = true; setTimeout(() => { if (enemy.value === current) current.frozen = false }, 1600) } }
         spellShot.value = null
       }, 360)
     }
