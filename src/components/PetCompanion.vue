@@ -15,6 +15,7 @@ const engineerStunts = ['slip', 'pileup', 'spin', 'launch', 'pinball', 'tumble',
 type EngineerStunt = typeof engineerStunts[number]
 const engineerStunt = ref<EngineerStunt>('slip')
 let nextEngineerStuntAt = 0
+let engineerStuntStartedAt = 0
 let engineerStuntIndex = 0
 const message = ref('')
 const mode = ref<PetMode>('idle')
@@ -182,7 +183,7 @@ function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
     const scaledHp = next.hp + Math.max(0, petStats.level - 1) * 11 + Math.floor(petStats.level * petStats.level * .7)
-    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; engineerStuntIndex = 0; engineerStunt.value = engineerStunts[0]; nextEngineerStuntAt = performance.now() + 900
+    enemy.value = { ...next, hp: scaledHp, maxHp: scaledHp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900, frozen: false }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22, mode: 'zoomies' }, { x: position.value.x + 55, y: ground() + 22, mode: 'zoomies' }]; engineerStuntIndex = 0; engineerStunt.value = engineerStunts[0]; engineerStuntStartedAt = performance.now(); nextEngineerStuntAt = engineerStuntStartedAt + 900
     say('!')
   }, delay)
 }
@@ -282,21 +283,55 @@ function updateBattle(dt: number, now: number) {
     facingRight.value = direction > 0
     if (Math.abs(distance) > 250) { position.value.x = clamp(position.value.x + direction * 75 * dt, 8, bounds().right); mode.value = 'walk' }
     else mode.value = 'idle'
-    const midpoint = (petCenter + enemyCenter) / 2
-    const spread = clamp(Math.abs(distance) * .34, 58, 158)
-    const phaseTime = now / 1000
-    const stuntModes: PetMode[] = engineerStunt.value === 'slip' ? ['thrown', 'zoomies'] : engineerStunt.value === 'pileup' || engineerStunt.value === 'stack' ? ['dizzy', 'dizzy'] : engineerStunt.value === 'spin' || engineerStunt.value === 'pinball' ? ['zoomies', 'zoomies'] : engineerStunt.value === 'tumble' ? ['thrown', 'thrown'] : ['attack', 'attack']
-    helpers.value = helpers.value.map((helper, index) => {
-      const wave = phaseTime * (engineerStunt.value === 'spin' ? 8 : engineerStunt.value === 'pinball' || engineerStunt.value === 'ricochet' ? 5.5 : 2.8) + index * Math.PI
-      const amplitude = engineerStunt.value === 'pileup' || engineerStunt.value === 'stack' ? 34 : engineerStunt.value === 'launch' ? 118 : spread
-      const x = midpoint + Math.sin(wave) * amplitude + (index ? 28 : -28)
-      const bounce = Math.abs(Math.sin(wave * (engineerStunt.value === 'tumble' ? 1.8 : 1)))
-      const height = engineerStunt.value === 'launch' || engineerStunt.value === 'tumble' ? 82 : engineerStunt.value === 'pileup' || engineerStunt.value === 'stack' ? 48 : 25
-      return { x: clamp(x - 27, 8, bounds().right), y: ground() + 20 - bounce * height, mode: stuntModes[index] }
-    })
+    const duration = [900, 850, 1050, 780, 920, 1100, 880, 760][engineerStuntIndex]
+    const progress = clamp((now - engineerStuntStartedAt) / duration, 0, 1)
+    const smooth = (value: number) => value * value * (3 - 2 * value)
+    const p = smooth(progress)
+    const base = enemyCenter
+    const floor = ground() + 20
+    const choreography: Record<EngineerStunt, { x: number; y: number; mode: PetMode }[]> = {
+      slip: [
+        { x: base - 118 + p * 132, y: floor - Math.sin(progress * Math.PI) * 28, mode: 'thrown' },
+        { x: base + 118 - p * 132, y: floor - Math.sin(progress * Math.PI) * 28, mode: 'zoomies' }
+      ],
+      pileup: [
+        { x: base - 18, y: floor - Math.sin(progress * Math.PI) * 18, mode: 'dizzy' },
+        { x: base + 2, y: floor - 28 - Math.sin(progress * Math.PI) * 8, mode: 'thrown' }
+      ],
+      spin: [
+        { x: base - 108 + p * 216, y: floor - Math.sin(progress * Math.PI) * 36, mode: 'zoomies' },
+        { x: base + 96 - p * 192, y: floor - Math.sin(progress * Math.PI) * 24, mode: 'attack' }
+      ],
+      launch: [
+        { x: base - 112 + p * 104, y: floor - Math.sin(progress * Math.PI) * 118, mode: 'thrown' },
+        { x: base + 54 - p * 16, y: floor - Math.sin(progress * Math.PI) * 20, mode: 'attack' }
+      ],
+      pinball: [
+        { x: base - 100 + (progress < .5 ? p * 200 : 100 - (p - .5) * 200), y: floor - (progress < .5 ? progress * 2 : (1 - progress) * 2) * 54, mode: 'zoomies' },
+        { x: base + 92 - (progress < .5 ? p * 184 : 92 - (p - .5) * 184), y: floor - Math.sin(progress * Math.PI) * 32, mode: 'thrown' }
+      ],
+      tumble: [
+        { x: base - 116 + p * 232, y: floor - Math.sin(progress * Math.PI) * 48, mode: 'thrown' },
+        { x: base + 116 - p * 232, y: floor - Math.sin(progress * Math.PI) * 42, mode: 'thrown' }
+      ],
+      stack: [
+        { x: base - 20, y: floor - 8, mode: 'attack' },
+        { x: base - 8, y: floor - 56 - Math.sin(progress * Math.PI) * 18, mode: 'thrown' }
+      ],
+      ricochet: [
+        { x: base + 104 - p * 184, y: floor - Math.sin(progress * Math.PI) * 66, mode: 'thrown' },
+        { x: base - 104 + p * 184, y: floor - Math.sin(progress * Math.PI) * 50, mode: 'zoomies' }
+      ]
+    }
+    helpers.value = choreography[engineerStunt.value].map(helper => ({
+      x: clamp(helper.x - 27, 8, bounds().right),
+      y: helper.y,
+      mode: helper.mode
+    }))
     if (now >= nextEngineerStuntAt) {
       engineerStuntIndex = (engineerStuntIndex + 1) % engineerStunts.length
       engineerStunt.value = engineerStunts[engineerStuntIndex]
+      engineerStuntStartedAt = now
       const durations = [900, 850, 1050, 780, 920, 1100, 880, 760]
       nextEngineerStuntAt = now + durations[engineerStuntIndex]
       const damage = [4, 7, 5, 14, 9, 6, 8, 12][engineerStuntIndex] + petStats.level * (engineerStuntIndex === 3 || engineerStuntIndex === 7 ? 3 : 1)
@@ -418,23 +453,23 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-spell-shot{position:absolute;left:0;top:0;width:18px;height:18px;z-index:3;pointer-events:none;animation:pet-spell-flight .36s ease-in forwards;filter:drop-shadow(0 0 8px #8bd8ff)}
 .pet-spell-shot i{display:block;width:100%;height:100%;border:2px solid #dffaff;border-radius:50%;background:radial-gradient(circle,#fff 0 18%,#8ee5ff 32%,#6a8fff 72%)}
 .pet-engineer-pal{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 4px 5px rgb(0 0 0/.18));transform-origin:50% 85%}
-.pet-engineer-pal.is-slip{animation:engineer-slip .72s cubic-bezier(.2,.8,.2,1) infinite alternate}
-.pet-engineer-pal.is-pileup{animation:engineer-pileup .9s ease-in-out infinite alternate}
-.pet-engineer-pal.is-spin{animation:engineer-spin .48s linear infinite}
-.pet-engineer-pal.is-launch{animation:engineer-launch .72s cubic-bezier(.2,.8,.2,1) infinite alternate}
-.pet-engineer-pal.is-pinball{animation:engineer-pinball .55s ease-in-out infinite alternate}
-.pet-engineer-pal.is-tumble{animation:engineer-tumble .62s linear infinite}
-.pet-engineer-pal.is-stack{animation:engineer-stack .8s cubic-bezier(.2,.8,.2,1) infinite alternate}
-.pet-engineer-pal.is-ricochet{animation:engineer-ricochet .42s ease-in-out infinite alternate}
-.pet-engineer-pal.pal-1.is-pileup,.pet-engineer-pal.pal-1.is-stack{z-index:3;animation-delay:.12s}
-@keyframes engineer-slip{0%{transform:translate(-9px,0) rotate(-8deg)}35%{transform:translate(13px,3px) rotate(34deg)}100%{transform:translate(18px,0) rotate(58deg)}}
-@keyframes engineer-pileup{0%{transform:translateY(0) rotate(-5deg)}100%{transform:translateY(-21px) rotate(14deg)}}
-@keyframes engineer-spin{to{transform:rotate(720deg) scale(1.08)}}
-@keyframes engineer-launch{0%{transform:translateY(0) rotate(-18deg)}100%{transform:translateY(-48px) rotate(32deg) scale(.86)}}
-@keyframes engineer-pinball{0%{transform:translate(-28px,-8px) rotate(-35deg)}100%{transform:translate(28px,-34px) rotate(40deg)}}
-@keyframes engineer-tumble{to{transform:rotate(720deg) translateY(-18px)}}
-@keyframes engineer-stack{0%{transform:translateY(0) rotate(-12deg)}100%{transform:translateY(-36px) rotate(18deg) scale(.9)}}
-@keyframes engineer-ricochet{0%{transform:translate(-24px,-5px) rotate(-24deg)}100%{transform:translate(26px,-24px) rotate(28deg)}}
+.pet-engineer-pal.is-slip{animation:engineer-slip .72s ease-out both}
+.pet-engineer-pal.is-pileup{animation:engineer-pileup .85s ease-in-out both}
+.pet-engineer-pal.is-spin{animation:engineer-spin 1.05s ease-in-out both}
+.pet-engineer-pal.is-launch{animation:engineer-launch .78s cubic-bezier(.2,.8,.2,1) both}
+.pet-engineer-pal.is-pinball{animation:engineer-pinball .92s ease-in-out both}
+.pet-engineer-pal.is-tumble{animation:engineer-tumble 1.1s ease-in-out both}
+.pet-engineer-pal.is-stack{animation:engineer-stack .88s ease-in-out both}
+.pet-engineer-pal.is-ricochet{animation:engineer-ricochet .76s ease-in-out both}
+.pet-engineer-pal.pal-1.is-pileup,.pet-engineer-pal.pal-1.is-stack{z-index:3;animation-delay:.08s}
+@keyframes engineer-slip{0%,100%{transform:rotate(0)}35%{transform:rotate(38deg) scale(.9,1.08)}70%{transform:rotate(-18deg)}}
+@keyframes engineer-pileup{0%,100%{transform:translateY(0) rotate(0)}45%{transform:translateY(-16px) rotate(18deg)}70%{transform:translateY(4px) rotate(-12deg)}}
+@keyframes engineer-spin{0%,100%{transform:rotate(0)}45%{transform:rotate(95deg) scale(1.08)}75%{transform:rotate(-24deg)}}
+@keyframes engineer-launch{0%,100%{transform:rotate(0)}45%{transform:rotate(32deg) scale(.88,1.12)}75%{transform:rotate(-12deg)}}
+@keyframes engineer-pinball{0%,100%{transform:rotate(0)}30%{transform:rotate(-42deg) scale(.9,1.08)}65%{transform:rotate(38deg)}}
+@keyframes engineer-tumble{0%,100%{transform:rotate(0)}50%{transform:rotate(170deg) scale(.94)}}
+@keyframes engineer-stack{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-14px) rotate(24deg) scale(.9)}}
+@keyframes engineer-ricochet{0%,100%{transform:rotate(0)}35%{transform:rotate(-36deg)}70%{transform:rotate(28deg)}}
 .pet-engineer-pal .pet-art{width:54px;height:54px}
 .pet-companion__path-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 .pet-companion__path-grid button{padding:9px;border:1px solid var(--border);border-radius:9px;background:transparent;color:var(--foreground);font-size:11px;font-weight:650;cursor:pointer}
