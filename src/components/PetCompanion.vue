@@ -279,7 +279,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
-      <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>3</b></div><div v-if="fireExplosion" class="pet-fire-explosion" aria-hidden="true"><i /><i /><i /><span /></div>
+      <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="enemy && petStats.class === 'engineer'">
         <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
@@ -357,7 +357,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-spell-shot.is-fire i{border-color:#ffe2a6;background:radial-gradient(circle,#fff8d8 0 12%,#ffb347 35%,#e94d27 75%);box-shadow:0 0 18px #ff692e}
 .pet-spell-shot.is-water i{border-color:#e1fbff;background:radial-gradient(circle,#fff 0 15%,#9eeaff 38%,#388bd5 78%);box-shadow:0 0 18px #58caff}
 .pet-fire-ultimate{position:absolute;left:50%;top:20%;transform:translateX(-50%);z-index:5;display:grid;justify-items:center;gap:12px;color:#ffcf91;font:800 13px/1 Inter,system-ui,sans-serif;letter-spacing:.2em;text-shadow:0 2px 12px #f50;animation:ultimate-shake .12s linear infinite alternate}
-.pet-fire-ultimate i{width:118px;height:118px;border-radius:50%;background:radial-gradient(circle,#fff 0 5%,#fff8d8 9%,#ffbd50 22%,#ed5428 48%,#8d1d13 61%,transparent 73%);box-shadow:0 0 35px #f60,0 0 85px #e43;animation:fire-charge 3s ease-in-out infinite alternate}
+.pet-fire-ultimate i{width:118px;height:118px;border-radius:50%;background:radial-gradient(circle,#fff 0 5%,#fff8d8 9%,#ffbd50 22%,#ed5428 48%,#8d1d13 61%,transparent 73%);box-shadow:0 0 35px #f60,0 0 85px #e43;animation:fire-charge 1.35s cubic-bezier(.16,.78,.22,1) forwards}
 .pet-fire-ultimate b{position:absolute;top:88px;font-size:30px;color:white;text-shadow:0 0 18px #f70}
 .pet-fire-explosion{position:fixed;inset:0;z-index:8;pointer-events:none;overflow:hidden;background:radial-gradient(circle at 50% 70%,rgb(255 238 174/.95),rgb(255 111 34/.72) 18%,rgb(111 22 12/.4) 43%,transparent 70%);animation:fire-screen-flash .95s ease-out forwards;mix-blend-mode:screen}
 .pet-fire-explosion i{position:absolute;left:50%;top:68%;width:20px;height:20px;border:7px solid #fff4bd;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 24px #ff8a28;animation:fire-ring .9s cubic-bezier(.08,.72,.2,1) forwards}
