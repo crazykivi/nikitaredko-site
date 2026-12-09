@@ -50,10 +50,12 @@ const style = computed<CSSProperties>(() => ({
         <g class="leg leg-front-left"><path d="M58 103v18q0 7 9 7t9-7v-17" :fill="`url(#${uid}-cat-fur)`" :stroke="fur[2]" stroke-width="1.5"/></g>
         <g class="leg leg-front-right"><path d="M96 103v18q0 7 9 7t9-7v-17" :fill="`url(#${uid}-cat-fur)`" :stroke="fur[2]" stroke-width="1.5"/></g>
       </g>
+      <g v-if="petClass === 'bandit'" class="class-gear class-gear--bandit">
         <path d="M49 81Q58 76 68 80L64 105 53 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
         <path d="M111 81Q102 76 92 80L96 105 107 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
         <path d="M54 84 62 87M98 87 106 84" stroke="#b77b64" stroke-width="2.5" stroke-linecap="round"/>
         <path d="M62 112 57 121M98 112 103 121" stroke="#9e3f4e" stroke-width="4" stroke-linecap="round"/>
+      </g>
       <g class="cat-head">
         <path d="M43 48 39 15q-1-8 7-3l27 21M89 33l25-22q7-6 8 3l-1 35" :fill="`url(#${uid}-cat-fur)`" :stroke="fur[2]" stroke-width="2" stroke-linejoin="round"/>
         <path d="m48 33-2-12 16 15M98 35l17-15-1 18" :fill="`url(#${uid}-cat-ear)`"/>
