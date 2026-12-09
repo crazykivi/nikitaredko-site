@@ -324,7 +324,7 @@ function updateBattle(dt: number, now: number) {
     } else if (Math.abs(distance) > preferredRange + 50) {
       position.value.x = clamp(position.value.x + direction * 110 * dt, 8, bounds().right)
       mode.value = 'walk'
-    } else if (now >= current.nextAttackAt && !spellShot.value) {
+    } else if (now >= current.nextAttackAt && !spellShot.value && now < nextFireUltimateAt) {
       const startX = position.value.x + (facingRight.value ? 86 : 18)
       const startY = position.value.y + 38
       const endX = current.x + 44
@@ -444,7 +444,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :frozen="enemy.frozen" :style="{ transform: enemyTransform }" />
       <div v-if="spellShot" class="pet-spell-shot" :class="spellShot.element === 'fire' ? 'is-fire' : 'is-water'" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div><div v-if="fireUltimate" class="pet-fire-ultimate" :style="{ left: `${fireUltimateShot.x}px`, top: `${fireUltimateShot.y}px`, '--orb-dx': `${fireUltimateShot.dx}px`, '--orb-dy': `${fireUltimateShot.dy}px` }"><span>КОНЦЕНТРАЦИЯ МАНЫ</span><i /><b>1.35</b></div><div v-if="fireExplosion" class="pet-fire-explosion" :style="{ '--blast-x': `${fireExplosionPosition.x}px`, '--blast-y': `${fireExplosionPosition.y}px` }" aria-hidden="true"><i /><i /><i /><span /></div>
       <template v-if="petStats.class === 'engineer' && !drag && !body.active.value">
-        <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :class="['is-' + engineerStunt, 'pal-' + index]" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
+        <div v-for="(helper, index) in helpers" :key="index" class="pet-engineer-pal" :class="['is-' + engineerStunt, 'pal-' + index, { 'is-spinning': helper.mode === 'attack' }]" :style="{ left: helper.x + 'px', top: helper.y + 'px' }">
           <PetSprite :mode="helper.mode" pet-class="engineer" :level="petStats.level" />
         </div>
       </template>
@@ -609,6 +609,8 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__tint.is-orange{background:#e8a04f}.pet-companion__tint.is-cream{background:#e8d5a9}.pet-companion__tint.is-mint{background:#83b9a1}.pet-companion__tint.is-violet{background:#a99acb}
 
 .pet-companion__footer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border)}
+.pet-engineer-pal.is-spinning .pet-art{animation:engineer-pal-spin .28s linear infinite;transform-origin:50% 70%}
+@keyframes engineer-pal-spin{to{transform:rotate(720deg) scale(1.12,.88)}}
 .pet-companion__footer button{border:0;background:transparent;color:var(--muted);font-size:10px;cursor:pointer}
 .pet-companion__footer button:hover{color:var(--foreground)}
 .pet-companion__restore{position:fixed;left:18px;bottom:20px;z-index:44;width:42px;height:42px;border:1px solid var(--border);border-radius:14px;background:var(--background);color:var(--foreground);box-shadow:0 6px 24px rgb(0 0 0/.12);font-size:19px;cursor:pointer}
