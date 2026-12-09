@@ -73,8 +73,8 @@ const style = computed<CSSProperties>(() => ({
         <path d="M80 7V0" stroke="#596a73" stroke-width="4" stroke-linecap="round"/>
       </g>
       <g v-if="mode === 'defend'" class="cat-shield">
-        <path d="M22 76 43 68 64 76V94Q61 111 43 121Q25 111 22 94Z" fill="#8fa9b7" stroke="#526b79" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M43 75V113M28 87H58" stroke="#e1edf0" stroke-width="3" stroke-linecap="round"/>
+        <path d="M96 76 117 68 138 76V94Q135 111 117 121Q99 111 96 94Z" fill="#8fa9b7" stroke="#526b79" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M117 75V113M102 87H132" stroke="#e1edf0" stroke-width="3" stroke-linecap="round"/>
       </g>
       <g v-if="look.weapon !== 'none'" class="cat-held-weapon" :class="`cat-held-weapon--${look.weapon}`">
         <g v-if="look.weapon === 'sword'" stroke-linejoin="round">
