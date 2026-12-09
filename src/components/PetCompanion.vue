@@ -25,6 +25,7 @@ const body = usePetBody()
 const helperBodies = [usePetBody(), usePetBody()]
 const helperAttackPhase: ('idle' | 'outbound' | 'returning')[] = ['idle', 'idle']
 let nextEngineerAttackAt = 0
+let nextEngineerHelperIndex = 0
 const reducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const classes = [
   { id: 'guardian', name: 'Страж', icon: 'Щ', detail: 'Держит позицию и наносит тяжёлые удары' },
@@ -122,6 +123,7 @@ function updateEngineerHelpers(dt: number, now: number) {
       if (!helperBody.active.value) {
         helpers.value[index].mode = 'landing'
         helperAttackPhase[index] = 'idle'
+        nextEngineerAttackAt = now + 650
       }
       return
     }
@@ -341,9 +343,9 @@ function updateBattle(dt: number, now: number) {
     facingRight.value = direction > 0
     position.value.y = ground()
     mode.value = 'idle'
-    facingRight.value = direction > 0
-    if (now >= nextEngineerAttackAt) {
-      const readyIndex = helperAttackPhase.findIndex((phase, index) => phase === 'idle' && !helperBodies[index].active.value)
+    if (now >= nextEngineerAttackAt && helperAttackPhase.every(phase => phase === 'idle') && helperBodies.every(helperBody => !helperBody.active.value)) {
+      const readyIndex = nextEngineerHelperIndex
+      nextEngineerHelperIndex = (nextEngineerHelperIndex + 1) % helperBodies.length
       if (readyIndex >= 0) {
         const helperBody = helperBodies[readyIndex]
         const helper = helpers.value[readyIndex]
