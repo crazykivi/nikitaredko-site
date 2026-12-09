@@ -656,7 +656,7 @@ function startCompanion() {
   })
   modeUntil = performance.now() + 1200
   if (!raf) raf = requestAnimationFrame(frame)
-  if (!tickTimer) tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick); lastTick = now }, 60_000)
+  if (!tickTimer) tickTimer = setInterval(() => { const now = Date.now(); tickPet(now - lastTick, mode.value === 'sleep' && !enemy.value && !combatTrial.value); lastTick = now }, 60_000)
   lastTick = Date.now()
   scheduleEncounter()
 }
