@@ -3,7 +3,7 @@ import { computed, useId, type CSSProperties } from 'vue'
 
 export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast' | 'exhausted'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
-export type PetClassLook = 'guardian' | 'mage' | 'rogue' | 'bandit'
+export type PetClassLook = 'guardian' | 'mage' | 'psionic' | 'bandit'
 export type PetFurColor = 'cream' | 'ginger' | 'gray' | 'black' | 'lavender' | 'mint'
 export type PetOutfit = 'none' | 'scarf' | 'cape' | 'crown' | 'flower'
 
@@ -89,10 +89,13 @@ const style = computed<CSSProperties>(() => ({
         <circle cx="134" cy="59" r="9" :fill="magePath === 'fire' ? '#ff8b45' : '#80d8f4'" :stroke="magePath === 'fire' ? '#c34e29' : '#3988bd'" stroke-width="3"/>
         <circle cx="134" cy="59" r="4" fill="#fff" opacity=".9"/>
       </g>
-      <g v-else-if="petClass === 'rogue'" class="class-gear class-gear--rogue">
-        <path d="M62 20 80 12 98 20" fill="none" stroke="#d7b18b" stroke-width="4" stroke-linecap="round"/>
-        <path d="m108 104 29-34 5 5-27 35Z" fill="#d8e1e3" stroke="#657984" stroke-width="2"/>
-        <path d="m115 113 10 8" stroke="#9c6945" stroke-width="5" stroke-linecap="round"/>
+      <g v-else-if="petClass === 'psionic'" class="class-gear class-gear--psionic">
+        <path d="M48 34Q48 8 80 7Q112 8 112 34" fill="none" stroke="#8b78d6" stroke-width="3.5" stroke-linecap="round" opacity=".9"/>
+        <path d="M80 5 85 15 96 17 85 21 80 32 75 21 64 17 75 15Z" fill="#b9a7ff" stroke="#7660c4" stroke-width="1.5"/>
+        <path d="M27 67 31 58 35 67 44 71 35 75 31 84 27 75 18 71Z" fill="#9bdcf5" stroke="#5d9ec5" stroke-width="1.5"/>
+        <path d="M122 82 126 73 130 82 139 86 130 90 126 99 122 90 113 86Z" fill="#b9a7ff" stroke="#7660c4" stroke-width="1.5"/>
+        <circle cx="31" cy="71" r="2.5" fill="#fff"/>
+        <circle cx="126" cy="86" r="2.5" fill="#fff"/>
       </g>
 
       <g class="pet-sparkles" fill="#f3bd61"><path d="m23 31 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/><path d="m135 61 1.5 4.5L141 67l-4.5 1.5L135 73l-1.5-4.5L129 67l4.5-1.5Z"/></g>
@@ -108,7 +111,7 @@ const style = computed<CSSProperties>(() => ({
 .pet-art svg{width:100%;height:100%;overflow:visible}
 .class-gear{transform-box:fill-box;transform-origin:50% 50%}
 .pet-outfit,.pet-cape-back{transform-box:fill-box;transform-origin:50% 50%}
-.pet-art--attack .class-gear--rogue{animation:weapon-strike .32s ease-in-out}
+.pet-art--cast .class-gear--psionic{animation:psi-focus .8s ease-in-out infinite alternate}
 .pet-art--cast .class-gear--mage{animation:magic-cast .42s ease-in-out}
 .pet-art--attack .class-gear--guardian{animation:shield-guard .38s ease-in-out}
 .cat-tail,.cat-body,.cat-head,.leg,.pet-stars,.pet-play-toy{transform-box:fill-box}
@@ -180,6 +183,7 @@ const style = computed<CSSProperties>(() => ({
 @keyframes cat-happy{50%{transform:rotate(-8deg) translateY(-4px)}}
 @keyframes shield-guard{to{transform:translateY(-3px) rotate(-4deg)}}
 @keyframes weapon-strike{0%,100%{transform:rotate(0)}45%{transform:rotate(-34deg) translate(-3px,-5px)}}
+@keyframes psi-focus{to{transform:translateY(-5px) scale(1.04)}}
 @keyframes magic-cast{0%,100%{transform:translateY(0)}45%{transform:translateY(-5px) scale(1.05)}}
 @keyframes sparkle{0%,100%{transform:scale(.6);opacity:0}40%,70%{transform:scale(1);opacity:1}}
 @keyframes land-squash{0%{transform:scale(1.18,.78)}65%{transform:scale(.92,1.08)}100%{transform:scale(1)}}
