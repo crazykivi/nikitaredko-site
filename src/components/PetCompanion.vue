@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PetSprite, { type PetMode } from './PetSprite.vue'
 import PetBattleEnemy from './PetBattleEnemy.vue'
 import { usePetBody } from '../composables/usePetBody'
-import { feedPet, gainPetXp, petPet, petStats, setMagePath, setPetClass, tickPet, togglePet, type MagePath, type PetClass } from '../composables/usePet'
+import { feedPet, gainPetXp, petPet, petStats, setMagePath, setPetAppearance, setPetClass, tickPet, togglePet, type MagePath, type PetClass, type PetFurColor, type PetOutfit } from '../composables/usePet'
 
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
@@ -21,6 +21,8 @@ const classes = [
   { id: 'engineer', name: 'Инженер', icon: '⚙', detail: 'Вызывает двух мини-котят-помощников' }
 ] as const
 const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды, а с 4 уровня — короткая заморозка цели.' }] as const
+const furColors: { id: PetFurColor; name: string; color: string }[] = [{ id: 'cream', name: 'Кремовый', color: '#e8cba6' }, { id: 'ginger', name: 'Рыжий', color: '#df9254' }, { id: 'gray', name: 'Серый', color: '#9baab4' }, { id: 'black', name: 'Тёмный', color: '#555663' }, { id: 'lavender', name: 'Лавандовый', color: '#c4a9df' }, { id: 'mint', name: 'Мятный', color: '#91bca1' }]
+const outfits: { id: PetOutfit; name: string }[] = [{ id: 'none', name: 'Без одежды' }, { id: 'scarf', name: 'Шарф' }, { id: 'cape', name: 'Плащ' }, { id: 'crown', name: 'Корона' }, { id: 'flower', name: 'Цветок' }]
 type EnemyKind = 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'
 const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number; frozen: boolean } | null>(null)
 const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 22 }, { kind: 'leak', hp: 30 }, { kind: 'glitch', hp: 38 }, { kind: 'crawler', hp: 34 }, { kind: 'buffer', hp: 48 }]
@@ -129,6 +131,8 @@ function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.ke
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
 function chooseClass(value: PetClass) { setPetClass(value); say(classes.find(item => item.id === value)?.name ?? '') }
 function chooseMagePath(value: MagePath) { if (petStats.level < 2) return; setMagePath(value); say(value === 'fire' ? 'Путь огня.' : 'Путь воды.') }
+function chooseFurColor(value: PetFurColor) { setPetAppearance({ furColor: value }) }
+function chooseOutfit(value: PetOutfit) { setPetAppearance({ outfit: value }) }
 function scheduleEncounter(delay = 26000 + Math.random() * 20000) {
   clearTimeout(encounterTimer)
   if (!petStats.enabled) return
@@ -181,6 +185,8 @@ function updateBattle(dt: number, now: number) {
   const archetype = petStats.class
 
   if (archetype === 'mage') {
+    // The mage plants their feet during the ultimate channel.
+    if (fireUltimate.value) { mode.value = 'cast'; position.value.y = ground(); return }
     // The mage keeps distance and casts instead of chasing into melee.
     facingRight.value = direction > 0
     const preferredRange = 190
@@ -207,8 +213,8 @@ function updateBattle(dt: number, now: number) {
       }, 360)
     }
     if (petStats.magePath === 'fire' && petStats.level >= 8 && now >= current.nextAttackAt + 700 && !fireUltimate.value) {
-      fireUltimate.value = true; fireExplosion.value = false; mode.value = 'cast'; modeUntil = now + 3000; say('Сейчас будет жарко.'); current.nextAttackAt = now + 8000; clearTimeout(projectileTimer);
-      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 3000)
+      fireUltimate.value = true; fireExplosion.value = false; mode.value = 'cast'; modeUntil = now + 1350; say('Сейчас будет жарко.'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
+      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') { fireExplosion.value = true; damageEnemy(current, current.hp); petStats.energy = 0; mode.value = 'exhausted'; modeUntil = performance.now() + 5200; say('...'); } fireUltimate.value = false; clearTimeout(combatTimer); combatTimer = setTimeout(() => { fireExplosion.value = false; if (enemy.value === current && current.phase === 'defeated') { enemy.value = null; mode.value = 'sleep'; scheduleEncounter(30000 + Math.random() * 20000) } }, 1050) }, 1350)
     }
   } else if (archetype === 'rogue') {
     // A rogue makes a short leap-dash, then strikes at close range.
@@ -281,12 +287,12 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
       </template>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
-        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" />
+        <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" :fur-color="petStats.furColor" :outfit="petStats.outfit" />
       </button>
       <Transition name="pet-panel">
         <section v-if="panelOpen" class="pet-companion__panel" aria-label="Панель питомца">
           <header class="pet-companion__panel-head">
-            <div class="pet-companion__avatar"><PetSprite mode="idle" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" /></div>
+            <div class="pet-companion__avatar"><PetSprite mode="idle" :pet-class="petStats.class" :mage-path="petStats.magePath" :level="petStats.level" :fur-color="petStats.furColor" :outfit="petStats.outfit" /></div>
             <div class="pet-companion__identity"><strong>{{ petStats.name }}</strong><span>Твой маленький компаньон</span></div>
             <span class="pet-companion__level">LVL {{ petStats.level }}</span>
             <button type="button" class="pet-companion__close" aria-label="Закрыть панель" @click="panelOpen = false">×</button>
@@ -298,6 +304,13 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
               <button v-for="item in classes" :key="item.id" type="button" :class="{ active: petStats.class === item.id }" :title="item.detail" @click="chooseClass(item.id)"><span>{{ item.icon }}</span>{{ item.name }}</button>
             </div>
             <p>{{ classes.find(item => item.id === petStats.class)?.detail }}</p>
+          </div>
+          <div class="pet-companion__appearance">
+            <div class="pet-companion__section-label">Внешний вид <span>Цвет и одежда</span></div>
+            <div class="pet-companion__section-label pet-companion__sub-label">Окрас</div>
+            <div class="pet-companion__color-grid"><button v-for="item in furColors" :key="item.id" type="button" :title="item.name" :aria-label="item.name" :class="{ active: petStats.furColor === item.id }" :style="{ '--swatch': item.color }" @click="chooseFurColor(item.id)"></button></div>
+            <div class="pet-companion__section-label pet-companion__sub-label">Одежда</div>
+            <div class="pet-companion__outfit-grid"><button v-for="item in outfits" :key="item.id" type="button" :class="{ active: petStats.outfit === item.id }" @click="chooseOutfit(item.id)">{{ item.name }}</button></div>
           </div>
           <div class="pet-companion__stats">
             <div class="pet-companion__stat"><div><span>Настроение</span><b>{{ Math.round(petStats.mood) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.mood)" class="is-mood" /></div></div>
@@ -382,6 +395,14 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 .pet-companion__actions button{height:38px;border:1px solid var(--border);border-radius:11px;background:transparent;color:var(--foreground);font-size:11px;font-weight:600;cursor:pointer;transition:background .2s,border-color .2s}
 .pet-companion__actions button:hover{background:color-mix(in srgb,var(--foreground) 5%,transparent);border-color:color-mix(in srgb,var(--foreground) 20%,var(--border))}
 .pet-companion__actions button span{margin-right:5px;color:#d58b55;font-size:15px}
+.pet-companion__appearance{display:grid;gap:8px;margin:14px 0;padding:11px;border:1px solid var(--border);border-radius:12px}
+.pet-companion__sub-label{margin:0;font-size:10px!important;color:var(--muted)}
+.pet-companion__color-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.pet-companion__color-grid button{width:28px;height:28px;justify-self:center;border:2px solid transparent;border-radius:50%;background:var(--swatch);cursor:pointer;box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}
+.pet-companion__color-grid button.active{outline:2px solid #d9954e;outline-offset:2px}
+.pet-companion__outfit-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.pet-companion__outfit-grid button{padding:7px 4px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--muted);font-size:9px;cursor:pointer}
+.pet-companion__outfit-grid button.active{border-color:#d9954e;background:rgb(217 149 78/.12);color:var(--foreground)}
 .pet-companion__class-picker{margin:14px 0}
 .pet-companion__section-label{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:11px;font-weight:700}
 .pet-companion__section-label span{color:var(--muted);font-size:10px;font-weight:500}
