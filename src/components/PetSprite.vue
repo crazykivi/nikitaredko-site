@@ -34,6 +34,10 @@ const style = computed<CSSProperties>(() => ({
       </defs>
       <ellipse cx="79" cy="130" rx="43" ry="6" fill="#171717" opacity=".16" :filter="`url(#${uid}-cat-shadow)`"/>
       <g class="cat-tail"><path d="M43 91C17 93 13 73 22 58c5-9 14-9 17-2 2 5-2 9-6 8" fill="none" :stroke="fur[2]" stroke-width="13" stroke-linecap="round"/><path d="M43 91C17 93 13 73 22 58c5-9 14-9 17-2 2 5-2 9-6 8" fill="none" :stroke="fur[0]" stroke-width="8" stroke-linecap="round"/></g>
+      <g v-if="petClass === 'bandit'" class="class-gear class-gear--bandit-bandana">
+        <path d="M50 96Q80 104 110 96L107 102Q80 110 53 102Z" fill="#9e3f4e" stroke="#612b39" stroke-width="2.2"/>
+        <path d="M105 98 118 105 109 110" fill="#9e3f4e" stroke="#612b39" stroke-width="2.2" stroke-linejoin="round"/>
+      </g>
       <g v-if="outfit === 'cape'" class="pet-cape-back"><path d="M47 70Q80 82 113 70L130 126Q80 145 30 126Z" fill="#526b9d" stroke="#34466e" stroke-width="3"/><path d="M49 78Q80 91 111 78" fill="none" stroke="#a8b8df" stroke-width="3"/><path d="M42 117Q80 133 118 117" fill="none" stroke="#34466e" stroke-width="2" opacity=".55"/></g>
       <g class="cat-body">
         <ellipse cx="79" cy="91" rx="43" ry="31" :fill="`url(#${uid}-cat-fur)`"/>
@@ -46,6 +50,10 @@ const style = computed<CSSProperties>(() => ({
         <g class="leg leg-front-left"><path d="M58 103v18q0 7 9 7t9-7v-17" :fill="`url(#${uid}-cat-fur)`" :stroke="fur[2]" stroke-width="1.5"/></g>
         <g class="leg leg-front-right"><path d="M96 103v18q0 7 9 7t9-7v-17" :fill="`url(#${uid}-cat-fur)`" :stroke="fur[2]" stroke-width="1.5"/></g>
       </g>
+        <path d="M49 81Q58 76 68 80L64 105 53 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
+        <path d="M111 81Q102 76 92 80L96 105 107 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
+        <path d="M54 84 62 87M98 87 106 84" stroke="#b77b64" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M62 112 57 121M98 112 103 121" stroke="#9e3f4e" stroke-width="4" stroke-linecap="round"/>
       <g class="cat-head">
         <path d="M43 48 39 15q-1-8 7-3l27 21M89 33l25-22q7-6 8 3l-1 35" :fill="`url(#${uid}-cat-fur)`" :stroke="fur[2]" stroke-width="2" stroke-linejoin="round"/>
         <path d="m48 33-2-12 16 15M98 35l17-15-1 18" :fill="`url(#${uid}-cat-ear)`"/>
@@ -61,12 +69,6 @@ const style = computed<CSSProperties>(() => ({
         <path d="M78 69q3-4 6 0l-3 4Z" fill="#d97882"/><path d="M81 73q-4 5-8 1m8-1q4 5 8 1" fill="none" stroke="#805348" stroke-width="1.7" stroke-linecap="round"/>
         <path d="M56 69 37 66m20 9-17 4m68-10 19-3m-19 9 17 4" fill="none" stroke="#a76b43" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
         <ellipse cx="55" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/><ellipse cx="108" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/>
-      </g>
-      <g v-if="petClass === 'bandit'" class="class-gear class-gear--bandit">
-        <path d="M49 81Q58 76 68 80L64 105 53 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
-        <path d="M111 81Q102 76 92 80L96 105 107 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
-        <path d="M54 84 62 87M98 87 106 84" stroke="#b77b64" stroke-width="2.5" stroke-linecap="round"/>
-        <path d="M62 112 57 121M98 112 103 121" stroke="#9e3f4e" stroke-width="4" stroke-linecap="round"/>
       </g>
       <g v-if="outfit === 'scarf'" class="pet-outfit"><path d="M48 82Q80 98 113 82L108 94Q80 108 52 94Z" fill="#d95f62" stroke="#8f373e" stroke-width="2.5"/><path d="M101 91 108 116 96 119 91 96Z" fill="#d95f62" stroke="#8f373e" stroke-width="2"/></g>
       <g v-else-if="outfit === 'crown'" class="pet-outfit"><path d="m55 35 5-20 15 13 10-17 11 18 12-12 3 22Z" fill="#e9bd55" stroke="#9b7028" stroke-width="2.5"/><path d="M58 34h50" stroke="#fff0ad" stroke-width="3"/></g>
