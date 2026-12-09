@@ -62,6 +62,14 @@ const style = computed<CSSProperties>(() => ({
         <path d="M56 69 37 66m20 9-17 4m68-10 19-3m-19 9 17 4" fill="none" stroke="#a76b43" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
         <ellipse cx="55" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/><ellipse cx="108" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/>
       </g>
+      <g v-if="petClass === 'bandit'" class="class-gear class-gear--bandit">
+        <path d="M49 81Q58 76 68 80L64 105 53 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
+        <path d="M111 81Q102 76 92 80L96 105 107 102Z" fill="#59404a" stroke="#30252d" stroke-width="2.5"/>
+        <path d="M54 84 62 87M98 87 106 84" stroke="#b77b64" stroke-width="2.5" stroke-linecap="round"/>
+        <path d="M47 36Q80 44 113 36L110 43Q80 51 50 43Z" fill="#9e3f4e" stroke="#612b39" stroke-width="2.2"/>
+        <path d="M108 39 120 46 112 51" fill="#9e3f4e" stroke="#612b39" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M62 112 57 121M98 112 103 121" stroke="#9e3f4e" stroke-width="4" stroke-linecap="round"/>
+      </g>
       <g v-if="outfit === 'scarf'" class="pet-outfit"><path d="M48 82Q80 98 113 82L108 94Q80 108 52 94Z" fill="#d95f62" stroke="#8f373e" stroke-width="2.5"/><path d="M101 91 108 116 96 119 91 96Z" fill="#d95f62" stroke="#8f373e" stroke-width="2"/></g>
       <g v-else-if="outfit === 'crown'" class="pet-outfit"><path d="m55 35 5-20 15 13 10-17 11 18 12-12 3 22Z" fill="#e9bd55" stroke="#9b7028" stroke-width="2.5"/><path d="M58 34h50" stroke="#fff0ad" stroke-width="3"/></g>
       <g v-else-if="outfit === 'flower'" class="pet-outfit"><g transform="translate(111 29)"><circle cy="-7" r="6" fill="#f28ca7"/><circle cx="7" r="6" fill="#f28ca7"/><circle cy="7" r="6" fill="#f28ca7"/><circle cx="-7" r="6" fill="#f28ca7"/><circle r="4" fill="#f6d46e"/></g></g>
@@ -84,13 +92,7 @@ const style = computed<CSSProperties>(() => ({
         <path d="m108 104 29-34 5 5-27 35Z" fill="#d8e1e3" stroke="#657984" stroke-width="2"/>
         <path d="m115 113 10 8" stroke="#9c6945" stroke-width="5" stroke-linecap="round"/>
       </g>
-      <g v-else class="class-gear class-gear--bandit">
-        <path d="M46 76Q80 66 114 76L109 105Q80 119 51 105Z" fill="#59404a" stroke="#30252d" stroke-width="3"/>
-        <path d="M52 82Q80 91 108 82M57 101 64 109M103 101 96 109" fill="none" stroke="#b77b64" stroke-width="3" stroke-linecap="round"/>
-        <path d="M47 36Q80 45 113 36L110 45Q80 55 50 45Z" fill="#9e3f4e" stroke="#612b39" stroke-width="2.5"/>
-        <path d="M108 40 122 48 112 53" fill="#9e3f4e" stroke="#612b39" stroke-width="2.5" stroke-linejoin="round"/>
-        <path d="M62 112 57 122M98 112 103 122" stroke="#9e3f4e" stroke-width="5" stroke-linecap="round"/>
-      </g>
+
       <g class="pet-sparkles" fill="#f3bd61"><path d="m23 31 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/><path d="m135 61 1.5 4.5L141 67l-4.5 1.5L135 73l-1.5-4.5L129 67l4.5-1.5Z"/></g>
       <g class="pet-stars" fill="#f3bd61"><path d="m29 23 3 8 8 3-8 3-3 8-3-8-8-3 8-3Z"/><path d="m131 25 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z"/></g>
       <g class="pet-zzz" fill="#9ca3af" font-family="system-ui" font-weight="800"><text x="121" y="35" font-size="12">Z</text><text x="132" y="21" font-size="9">z</text></g>
