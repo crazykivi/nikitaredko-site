@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PetSprite, { type PetMode } from './PetSprite.vue'
+import PetBattleEnemy from './PetBattleEnemy.vue'
 import { usePetBody } from '../composables/usePetBody'
 import { feedPet, gainPetXp, getPetCombatProfile, petPet, petStats, setPetClass, setPetEquipment, tickPet, togglePet, type PetClass, type PetEquipmentSlot } from '../composables/usePet'
 
@@ -22,14 +23,15 @@ const classes = [
 const hats = [{ id: 'none', label: 'Без шапки', level: 1 }, { id: 'beanie', label: 'Бини', level: 1 }, { id: 'helmet', label: 'Шлем', level: 2 }, { id: 'wizard', label: 'Колпак', level: 3 }] as const
 const weapons = [{ id: 'none', label: 'Без оружия', level: 1 }, { id: 'sword', label: 'Меч', level: 2 }, { id: 'staff', label: 'Посох', level: 3 }, { id: 'wrench', label: 'Ключ', level: 4 }] as const
 const tints = [{ id: 'orange', label: 'Оранжевый', level: 1 }, { id: 'cream', label: 'Кремовый', level: 2 }, { id: 'mint', label: 'Мятный', level: 3 }, { id: 'violet', label: 'Лиловый', level: 4 }] as const
-const enemy = ref<{ name: string; icon: string; hp: number; maxHp: number } | null>(null)
-const enemies = [{ name: 'Null', icon: '👾', hp: 3 }, { name: 'Memory Leak', icon: '🧟', hp: 5 }, { name: 'The Glitch', icon: '👹', hp: 7 }]
+type EnemyKind = 'null' | 'leak' | 'glitch'
+const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number } | null>(null)
+const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }]
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
 let combatTimer: ReturnType<typeof setTimeout> | undefined
 const faceMood = computed(() => petStats.mood < 25 ? 'Немного грустно' : petStats.mood > 75 ? 'В отличном настроении' : 'Всё спокойно')
 const face = computed(() => mode.value === 'sleep' ? 'sleep' : mode.value === 'dizzy' ? 'dizzy' : mode.value === 'thrown' || mode.value === 'scruff' ? 'surprised' : petStats.mood > 70 ? 'happy' : petStats.mood < 25 ? 'sad' : 'neutral')
 const transform = computed(() => `translate3d(${position.value.x}px,${position.value.y}px,0) rotate(${body.rotation.value}deg) scale(${1 + body.squash.value * .16},${1 - body.squash.value * .2})`)
-const enemyTransform = computed(() => `translate3d(${Math.min(position.value.x + 82, Math.max(8, window.innerWidth - 70))}px,${Math.max(72, position.value.y + 20)}px,0)`)
+const enemyTransform = computed(() => enemy.value ? `translate3d(${enemy.value.x}px,${Math.max(72, ground() - 84)}px,0)` : '')
 let raf = 0, lastFrame = 0, modeUntil = 0
 let tickTimer: ReturnType<typeof setInterval> | undefined
 let messageTimer: ReturnType<typeof setTimeout> | undefined
@@ -61,6 +63,8 @@ function frame(now: number) {
       position.value = { x: body.position.x, y: body.position.y }
       if (Math.abs(body.velocity.x) > 55) facingRight.value = body.velocity.x > 0
       if (!body.active.value && (mode.value === 'thrown' || (mode.value === 'dizzy' && now > modeUntil))) { mode.value = 'landing'; modeUntil = now + 420 }
+    } else if (enemy.value) {
+      updateBattle(dt, now)
     } else if (!reducedMotion) {
       if (now > modeUntil) chooseMode(now)
       if (mode.value === 'walk' || mode.value === 'zoomies') {
@@ -127,27 +131,57 @@ function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
   encounterTimer = setTimeout(() => {
     if (!petStats.enabled || document.hidden) { scheduleEncounter(15000); return }
     const next = enemies[Math.floor(Math.random() * enemies.length)]
-    enemy.value = { ...next, maxHp: next.hp }
-    say(next.name)
-    attackEnemy()
+    const fromRight = Math.random() > .5
+    const direction = fromRight ? -1 : 1
+    const targetX = fromRight
+      ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
+      : clamp(position.value.x - 86, 12, window.innerWidth - 104)
+    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900 }
+    say('!')
   }, delay)
 }
-function attackEnemy() {
-  clearTimeout(combatTimer)
-  if (!enemy.value || !petStats.enabled) return
-  const profile = getPetCombatProfile()
-  const critical = Math.random() < profile.criticalChance
-  enemy.value.hp -= critical ? profile.damage * profile.criticalDamage : profile.damage
-  mode.value = 'attack'
-  modeUntil = performance.now() + 420
-  if (enemy.value.hp <= 0) {
-    enemy.value = null
-    gainPetXp(18)
-    say('Готово.')
-    scheduleEncounter(24000 + Math.random() * 30000)
-    return
+function updateBattle(dt: number, now: number) {
+  const current = enemy.value
+  if (!current) return
+  if (current.phase === 'enter') {
+    current.x += current.direction * 230 * dt
+    if ((current.direction < 0 && current.x <= current.targetX) || (current.direction > 0 && current.x >= current.targetX)) {
+      current.x = current.targetX
+      current.phase = 'engage'
+    }
   }
-  combatTimer = setTimeout(attackEnemy, profile.interval)
+  if (current.phase === 'defeated') return
+  const enemyCenter = current.x + 44
+  const petCenter = position.value.x + size / 2
+  const distance = enemyCenter - petCenter
+  if (Math.abs(distance) > 104) {
+    facingRight.value = distance > 0
+    mode.value = 'zoomies'
+    position.value.x = clamp(position.value.x + Math.sign(distance) * 250 * dt, 8, bounds().right)
+  } else {
+    facingRight.value = distance > 0
+    if (now >= current.nextAttackAt) {
+      const profile = getPetCombatProfile()
+      const critical = Math.random() < profile.criticalChance
+      current.hp = Math.max(0, current.hp - (critical ? profile.damage * profile.criticalDamage : profile.damage))
+      mode.value = 'attack'
+      modeUntil = now + 380
+      current.nextAttackAt = now + profile.interval
+      if (current.hp <= 0) {
+        current.phase = 'defeated'
+        gainPetXp(18)
+        say('Готово.')
+        clearTimeout(combatTimer)
+        combatTimer = setTimeout(() => {
+          enemy.value = null
+          mode.value = 'idle'
+          scheduleEncounter(24000 + Math.random() * 30000)
+        }, 720)
+      }
+    } else if (now > modeUntil) {
+      mode.value = 'idle'
+    }
+  }
 }
 function startCompanion() {
   position.value = { x: clamp(window.innerWidth / 2 - size / 2, 8, bounds().right), y: ground() }
@@ -172,7 +206,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
 <template>
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
-      <div v-if="enemy" class="pet-companion__enemy-sprite" :style="{ transform: enemyTransform }"><span>{{ enemy.icon }}</span><b>{{ enemy.name }}</b><i><span :style="bar(Math.max(0, enemy.hp) / enemy.maxHp * 100)" /></i></div>
+      <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :style="{ transform: enemyTransform }" />
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
         <PetSprite :mode="mode" :face="face" :facing-right="facingRight" :speed="mode === 'zoomies' ? 1.8 : 1" :look="petStats.equipment" />
@@ -199,7 +233,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
             <div class="pet-companion__stat"><div><span>Энергия</span><b>{{ Math.round(petStats.energy) }}%</b></div><div class="pet-companion__track"><i :style="bar(petStats.energy)" class="is-energy" /></div></div>
           </div>
           <div v-if="enemy" class="pet-companion__enemy">
-            <div><span>{{ enemy.icon }} {{ enemy.name }}</span><b>HP {{ Math.max(0, enemy.hp) }}/{{ enemy.maxHp }}</b></div>
+            <div><span>{{ enemy.kind === 'null' ? 'Null' : enemy.kind === 'leak' ? 'Memory Leak' : 'The Glitch' }}</span><b>HP {{ Math.max(0, enemy.hp) }}/{{ enemy.maxHp }}</b></div>
             <div class="pet-companion__track"><i :style="bar(Math.max(0, enemy.hp) / enemy.maxHp * 100)" /></div>
           </div>
           <div class="pet-companion__actions"><button type="button" @click="interact('pet')"><span>♡</span> Погладить</button><button type="button" @click="interact('feed')"><span>✦</span> Покормить</button></div>
