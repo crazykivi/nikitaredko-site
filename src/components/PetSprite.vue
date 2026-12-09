@@ -144,7 +144,7 @@ const style = computed<CSSProperties>(() => ({
 @keyframes sit-breathe{50%{transform:scaleY(1.035)}}
 @keyframes sit-tail{0%,75%,100%{transform:rotate(0)}85%{transform:rotate(-12deg)}92%{transform:rotate(6deg)}}
 @keyframes play-look{0%,100%{transform:rotate(0)}40%{transform:rotate(8deg)}70%{transform:rotate(-5deg)}}
-@keyframes play-paw{0%,25%,100%{transform:rotate(0)}48%{transform:rotate(-55deg)}65%{transform:rotate(15deg)}}
+@keyframes play-paw{0%,25%,100%{transform:rotate(0)}48%{transform:rotate(55deg)}65%{transform:rotate(-15deg)}}
 @keyframes toy-roll{0%,35%,100%{transform:translate(0,0) rotate(0)}60%{transform:translate(-24px,-5px) rotate(180deg)}}
 @keyframes scruff-sway{to{transform:rotate(5deg)}}
 @keyframes dangle{to{transform:rotate(15deg)}}
