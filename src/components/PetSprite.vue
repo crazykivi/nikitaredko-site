@@ -21,7 +21,25 @@ const style = computed<CSSProperties>(() => ({
 <template>
   <div class="pet-art" :class="`pet-art--${mode}`" :style="{ ...style, '--pet-direction': facingRight ? '1' : '-1' }" aria-hidden="true">
     <span v-if="look.hat !== 'none'" class="pet-cosmetic pet-cosmetic--hat">{{ look.hat === 'beanie' ? '🧢' : look.hat === 'wizard' ? '🧙' : '🪖' }}</span>
-    <span v-if="look.weapon !== 'none'" class="pet-cosmetic pet-cosmetic--weapon">{{ look.weapon === 'sword' ? '⚔️' : look.weapon === 'staff' ? '🪄' : '🔧' }}</span>
+    <svg v-if="look.weapon !== 'none'" class="pet-cosmetic pet-cosmetic--weapon" viewBox="0 0 36 52">
+      <g v-if="look.weapon === 'sword'" stroke-linejoin="round">
+        <path d="M18 3 27 25 18 32 9 25Z" fill="#dce8ed" stroke="#718493" stroke-width="1.8"/>
+        <path d="m18 7 0 23" stroke="#fff" stroke-width="1.4"/>
+        <path d="M8 29 28 29 25 34 11 34Z" fill="#c58b4f" stroke="#855a35" stroke-width="1.8"/>
+        <path d="M18 34v12" stroke="#79513a" stroke-width="5" stroke-linecap="round"/>
+        <path d="m14 46 8 0" stroke="#e2bb7b" stroke-width="3" stroke-linecap="round"/>
+      </g>
+      <g v-else-if="look.weapon === 'staff'">
+        <path d="M18 17 12 49" stroke="#91633f" stroke-width="5" stroke-linecap="round"/>
+        <path d="M18 3 24 11 18 19 12 11Z" fill="#9bd9dc" stroke="#558c9b" stroke-width="2"/>
+        <path d="m18 6 0 10m-3-5h6" stroke="#e8ffff" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
+      <g v-else stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 9a9 9 0 0 0 11 11l9 15-6 5-10-15A9 9 0 0 1 8 9Z" fill="#aebbc1" stroke="#647782" stroke-width="2"/>
+        <path d="m22 34 5-5 5 7-6 6Z" fill="#d4dfe2" stroke="#647782" stroke-width="2"/>
+        <path d="m8 9 6 6 5-5-6-6" fill="none" stroke="#647782" stroke-width="2.5"/>
+      </g>
+    </svg>
     <svg :style="{ filter: tintFilter }" viewBox="0 0 160 142" role="presentation">
       <defs>
         <linearGradient id="cat-fur" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd18a"/><stop offset=".58" stop-color="#f2a64e"/><stop offset="1" stop-color="#d97935"/></linearGradient>
@@ -70,7 +88,7 @@ const style = computed<CSSProperties>(() => ({
 .pet-art{position:relative;width:100%;height:100%;transform-origin:50% 85%;filter:drop-shadow(0 8px 8px rgb(0 0 0/.12));--speed:var(--pet-speed,1)}
 .pet-cosmetic{position:absolute;z-index:2;pointer-events:none;line-height:1}
 .pet-cosmetic--hat{top:-3px;left:48%;font-size:25px;transform:translateX(-50%) rotate(-8deg)}
-.pet-cosmetic--weapon{right:1px;bottom:10px;font-size:21px;transform:rotate(-18deg)}
+.pet-cosmetic--weapon{right:2px;bottom:7px;width:25px;height:40px;transform:rotate(-18deg);overflow:visible}
 .pet-art svg{width:100%;height:100%;overflow:visible}
 .cat-tail,.cat-body,.cat-head,.leg,.pet-stars,.pet-play-toy{transform-box:fill-box}
 .cat-tail{transform-origin:100% 80%;animation:tail-sway calc(2.8s / var(--speed)) ease-in-out infinite}
