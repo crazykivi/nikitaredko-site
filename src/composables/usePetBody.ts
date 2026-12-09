@@ -39,6 +39,8 @@ export function usePetBody() {
     velocity.x = 0
     velocity.y = 0
     rotation.value = 0
+    squash.value = 0
+    squashVelocity = 0
     airborne.value = false
     active.value = false
   }
