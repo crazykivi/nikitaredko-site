@@ -112,12 +112,12 @@ export function petPet() {
   reward(5)
   return { ok: true, message: 'Мур.' }
 }
-export function tickPet(deltaMs: number) {
+export function tickPet(deltaMs: number, sleeping = false) {
   if (!petStats.enabled || (typeof document !== 'undefined' && document.hidden)) return
   const minutes = Math.min(5, Math.max(0, deltaMs) / 60_000)
   if (!minutes) return
   petStats.hunger = clamp(petStats.hunger - minutes * .55)
-  petStats.energy = clamp(petStats.energy - minutes * .22)
+  petStats.energy = clamp(petStats.energy + minutes * (sleeping ? 2.4 : -.22))
   petStats.mood = clamp(petStats.mood + (petStats.hunger < 25 ? -minutes * .5 : minutes * .08))
   petStats.lastSeenAt = Date.now()
 }
