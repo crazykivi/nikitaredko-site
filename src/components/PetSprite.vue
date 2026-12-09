@@ -21,21 +21,6 @@ const style = computed<CSSProperties>(() => ({
 <template>
   <div class="pet-art" :class="`pet-art--${mode}`" :style="{ ...style, '--pet-direction': facingRight ? '1' : '-1' }" aria-hidden="true">
     <svg viewBox="0 0 160 142" role="presentation" :style="{ '--fur-a': fur[0], '--fur-b': fur[1], '--fur-c': fur[2] }">
-      <g v-if="look.hat === 'beanie'" class="cat-hat">
-        <path d="M47 36Q49 8 80 7Q111 8 114 36L109 43H52Z" fill="#456477" stroke="#2d4658" stroke-width="3"/>
-        <path d="M48 34Q80 28 113 34L112 43Q80 49 49 43Z" fill="#d7e0df" stroke="#2d4658" stroke-width="2"/>
-        <circle cx="80" cy="7" r="5" fill="#d7e0df"/>
-      </g>
-      <g v-else-if="look.hat === 'wizard'" class="cat-hat">
-        <path d="M48 39Q65 17 78 -13Q88 12 113 38Q82 31 48 39Z" fill="#51466f" stroke="#302944" stroke-width="3" stroke-linejoin="round"/>
-        <path d="M49 37Q80 29 113 37L116 45Q80 51 46 45Z" fill="#bda7d7" stroke="#51466f" stroke-width="2"/>
-        <path d="m78 12 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#f1d78c"/>
-      </g>
-      <g v-else-if="look.hat === 'helmet'" class="cat-hat">
-        <path d="M44 39Q45 7 80 6Q115 7 116 39L108 43H52Z" fill="#aab7bd" stroke="#596a73" stroke-width="3"/>
-        <path d="M42 37Q80 31 118 37L116 46Q80 51 44 46Z" fill="#dce3e4" stroke="#596a73" stroke-width="2"/>
-        <path d="M80 7V0" stroke="#596a73" stroke-width="4" stroke-linecap="round"/>
-      </g>
       <defs>
       <defs>
         <linearGradient id="cat-fur" x1="0" y1="0" x2="1" y2="1"><stop offset="0" :stop-color="fur[0]"/><stop offset=".58" :stop-color="fur[1]"/><stop offset="1" :stop-color="fur[2]"/></linearGradient>
@@ -71,6 +56,21 @@ const style = computed<CSSProperties>(() => ({
         <path d="M78 69q3-4 6 0l-3 4Z" fill="#d97882"/><path d="M81 73q-4 5-8 1m8-1q4 5 8 1" fill="none" stroke="#805348" stroke-width="1.7" stroke-linecap="round"/>
         <path d="M56 69 37 66m20 9-17 4m68-10 19-3m-19 9 17 4" fill="none" stroke="#a76b43" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>
         <ellipse cx="55" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/><ellipse cx="108" cy="65" rx="6" ry="3" fill="#ee9291" opacity=".48"/>
+      </g>
+      <g v-if="look.hat === 'beanie'" class="cat-hat">
+        <path d="M47 36Q49 8 80 7Q111 8 114 36L109 43H52Z" fill="#456477" stroke="#2d4658" stroke-width="3"/>
+        <path d="M48 34Q80 28 113 34L112 43Q80 49 49 43Z" fill="#d7e0df" stroke="#2d4658" stroke-width="2"/>
+        <circle cx="80" cy="7" r="5" fill="#d7e0df"/>
+      </g>
+      <g v-else-if="look.hat === 'wizard'" class="cat-hat">
+        <path d="M48 39Q65 17 78 -13Q88 12 113 38Q82 31 48 39Z" fill="#51466f" stroke="#302944" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M49 37Q80 29 113 37L116 45Q80 51 46 45Z" fill="#bda7d7" stroke="#51466f" stroke-width="2"/>
+        <path d="m78 12 2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#f1d78c"/>
+      </g>
+      <g v-else-if="look.hat === 'helmet'" class="cat-hat">
+        <path d="M44 39Q45 7 80 6Q115 7 116 39L108 43H52Z" fill="#aab7bd" stroke="#596a73" stroke-width="3"/>
+        <path d="M42 37Q80 31 118 37L116 46Q80 51 44 46Z" fill="#dce3e4" stroke="#596a73" stroke-width="2"/>
+        <path d="M80 7V0" stroke="#596a73" stroke-width="4" stroke-linecap="round"/>
       </g>
       <g v-if="look.weapon !== 'none'" class="cat-held-weapon" :class="`cat-held-weapon--${look.weapon}`">
         <g v-if="look.weapon === 'sword'" stroke-linejoin="round">
