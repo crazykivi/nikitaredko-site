@@ -210,7 +210,7 @@ function updateBattle(dt: number, now: number) {
       mode.value = 'zoomies'
       const step = Math.min(Math.abs(distance) - 78, 430 * dt)
       position.value.x = clamp(position.value.x + direction * step, 8, bounds().right)
-      position.value.y = ground() - 26 * Math.sin(Math.min(1, step / Math.max(1, 430 * dt)) * Math.PI)
+      position.value.y = ground() - 38 * Math.max(0, Math.sin((now % 420) / 420 * Math.PI * 2))
       rogueDashUntil = now + 260
     } else {
       position.value.y = ground()
@@ -271,7 +271,7 @@ onBeforeUnmount(() => { stopCompanion(); clearTimeout(messageTimer); window.remo
   <Teleport to="body">
     <div v-if="petStats.enabled" class="pet-companion" :class="{ 'pet-companion--dragging': !!drag }">
       <PetBattleEnemy v-if="enemy" :kind="enemy.kind" :hp="enemy.hp" :max-hp="enemy.maxHp" :style="{ transform: enemyTransform }" />
-      <div v-if="spellShot" class="pet-spell-shot" :style="{ transform: `translate3d(${spellShot.x}px,${spellShot.y}px,0)`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div>
+      <div v-if="spellShot" class="pet-spell-shot" :style="{ left: `${spellShot.x}px`, top: `${spellShot.y}px`, '--spell-dx': `${spellShot.dx}px`, '--spell-dy': `${spellShot.dy}px` }"><i /></div>
       <div v-if="enemy && petStats.class === 'engineer'" class="pet-engineer-pals" :style="{ transform: `translate3d(${position.x - 15}px,${position.y + 45}px,0)` }"><PetSprite mode="attack" :facing-right="facingRight"/><PetSprite mode="attack" :facing-right="facingRight"/></div>
       <button ref="pet" type="button" class="pet-companion__character" :style="{ transform, '--pet-counter-rotation': `${-body.rotation.value}deg` }" aria-label="Кодик, кот-компаньон. Нажмите, чтобы открыть меню, или перетащите и отпустите." :aria-expanded="panelOpen" @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerCancel" @keydown="onKeydown">
         <span v-if="message" class="pet-companion__bubble">{{ message }}</span>
