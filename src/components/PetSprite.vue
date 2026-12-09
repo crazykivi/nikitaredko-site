@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, type CSSProperties } from 'vue'
+import { computed, useId, type CSSProperties } from 'vue'
 
 export type PetMode = 'idle' | 'walk' | 'zoomies' | 'sit' | 'sleep' | 'play' | 'scruff' | 'thrown' | 'dizzy' | 'landing' | 'attack' | 'defend' | 'cast'
 export type PetFace = 'happy' | 'neutral' | 'sad' | 'sleep' | 'surprised' | 'dizzy'
@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{ mode: PetMode; facingRight?: boolean; s
   face: 'neutral',
   look: () => ({ hat: 'none', weapon: 'none', tint: 'orange' })
 })
+const uid = `pet-${useId().replace(/:/g, '')}`
 const fur = computed(() => ({ orange: ['#f6bd72', '#df8747', '#b95f36'], cream: ['#f3e5c7', '#d5bd91', '#a88d68'], mint: ['#b8c8b7', '#899f8c', '#617766'], violet: ['#c5b7d2', '#9582aa', '#6f5c83'] })[props.look.tint])
 const style = computed<CSSProperties>(() => ({
   transform: 'scaleX(var(--pet-direction, 1))',
@@ -23,29 +24,29 @@ const style = computed<CSSProperties>(() => ({
     <svg viewBox="0 0 160 142" role="presentation" :style="{ '--fur-a': fur[0], '--fur-b': fur[1], '--fur-c': fur[2] }">
       <defs>
       <defs>
-        <linearGradient id="cat-fur" x1="0" y1="0" x2="1" y2="1"><stop offset="0" :stop-color="fur[0]"/><stop offset=".58" :stop-color="fur[1]"/><stop offset="1" :stop-color="fur[2]"/></linearGradient>
-        <linearGradient id="cat-light" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff0d6"/><stop offset="1" stop-color="#f6c995"/></linearGradient>
-        <linearGradient id="cat-ear" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6a0a4"/><stop offset="1" stop-color="#df777f"/></linearGradient>
-        <filter id="cat-shadow" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur stdDeviation="3"/></filter>
+        <linearGradient :id="`${uid}-cat-fur`" x1="0" y1="0" x2="1" y2="1"><stop offset="0" :stop-color="fur[0]"/><stop offset=".58" :stop-color="fur[1]"/><stop offset="1" :stop-color="fur[2]"/></linearGradient>
+        <linearGradient :id="`${uid}-cat-light`" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff0d6"/><stop offset="1" stop-color="#f6c995"/></linearGradient>
+        <linearGradient :id="`${uid}-cat-ear`" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f6a0a4"/><stop offset="1" stop-color="#df777f"/></linearGradient>
+        <filter :id="`${uid}-cat-shadow`" x="-30%" y="-30%" width="160%" height="180%"><feGaussianBlur stdDeviation="3"/></filter>
       </defs>
-      <ellipse cx="79" cy="130" rx="43" ry="6" fill="#171717" opacity=".16" filter="url(#cat-shadow)"/>
+      <ellipse cx="79" cy="130" rx="43" ry="6" fill="#171717" opacity=".16" filter="url(#${uid}-cat-shadow)"/>
       <g class="cat-tail"><path d="M43 91C17 93 13 73 22 58c5-9 14-9 17-2 2 5-2 9-6 8" fill="none" stroke="#cf7838" stroke-width="13" stroke-linecap="round"/><path d="M43 91C17 93 13 73 22 58c5-9 14-9 17-2 2 5-2 9-6 8" fill="none" stroke="#f4b568" stroke-width="8" stroke-linecap="round"/></g>
       <g class="cat-body">
-        <ellipse cx="79" cy="91" rx="43" ry="31" fill="url(#cat-fur)"/>
-        <ellipse cx="83" cy="98" rx="24" ry="20" fill="url(#cat-light)" opacity=".96"/>
+        <ellipse cx="79" cy="91" rx="43" ry="31" fill="url(#${uid}-cat-fur)"/>
+        <ellipse cx="83" cy="98" rx="24" ry="20" fill="url(#${uid}-cat-light)" opacity=".96"/>
         <path d="M54 77c5 7 5 13 1 19M68 68c5 8 5 15 1 22M104 76c7 5 11 12 12 20" fill="none" stroke="#d9853e" stroke-width="4" stroke-linecap="round" opacity=".6"/>
       </g>
       <g class="cat-legs">
-        <g class="leg leg-back-left"><path d="M49 103v20q0 7 9 7t9-7v-15" fill="url(#cat-fur)" stroke="#d9853e" stroke-width="1.5"/><path d="M48 124q9 4 19 0" fill="none" stroke="#fff0d6" stroke-width="2.5" stroke-linecap="round"/></g>
-        <g class="leg leg-back-right"><path d="M91 103v20q0 7 9 7t9-7v-15" fill="url(#cat-fur)" stroke="#d9853e" stroke-width="1.5"/><path d="M90 124q9 4 19 0" fill="none" stroke="#fff0d6" stroke-width="2.5" stroke-linecap="round"/></g>
-        <g class="leg leg-front-left"><path d="M58 103v18q0 7 9 7t9-7v-17" fill="url(#cat-fur)" stroke="#d9853e" stroke-width="1.5"/></g>
-        <g class="leg leg-front-right"><path d="M96 103v18q0 7 9 7t9-7v-17" fill="url(#cat-fur)" stroke="#d9853e" stroke-width="1.5"/></g>
+        <g class="leg leg-back-left"><path d="M49 103v20q0 7 9 7t9-7v-15" fill="url(#${uid}-cat-fur)" stroke="#d9853e" stroke-width="1.5"/><path d="M48 124q9 4 19 0" fill="none" stroke="#fff0d6" stroke-width="2.5" stroke-linecap="round"/></g>
+        <g class="leg leg-back-right"><path d="M91 103v20q0 7 9 7t9-7v-15" fill="url(#${uid}-cat-fur)" stroke="#d9853e" stroke-width="1.5"/><path d="M90 124q9 4 19 0" fill="none" stroke="#fff0d6" stroke-width="2.5" stroke-linecap="round"/></g>
+        <g class="leg leg-front-left"><path d="M58 103v18q0 7 9 7t9-7v-17" fill="url(#${uid}-cat-fur)" stroke="#d9853e" stroke-width="1.5"/></g>
+        <g class="leg leg-front-right"><path d="M96 103v18q0 7 9 7t9-7v-17" fill="url(#${uid}-cat-fur)" stroke="#d9853e" stroke-width="1.5"/></g>
       </g>
       <g class="cat-head">
-        <path d="M43 48 39 15q-1-8 7-3l27 21M89 33l25-22q7-6 8 3l-1 35" fill="url(#cat-fur)" stroke="#d9853e" stroke-width="2" stroke-linejoin="round"/>
-        <path d="m48 33-2-12 16 15M98 35l17-15-1 18" fill="url(#cat-ear)"/>
-        <path d="M42 54c0-25 17-39 39-39s39 14 39 39c0 25-17 42-39 42S42 79 42 54Z" fill="url(#cat-fur)" stroke="#d9853e" stroke-width="2"/>
-        <path d="M55 70q-1 13 12 14 10 0 15-10 5 10 16 10 13-1 12-14-1-13-15-14H70Q56 56 55 70Z" fill="url(#cat-light)"/>
+        <path d="M43 48 39 15q-1-8 7-3l27 21M89 33l25-22q7-6 8 3l-1 35" fill="url(#${uid}-cat-fur)" stroke="#d9853e" stroke-width="2" stroke-linejoin="round"/>
+        <path d="m48 33-2-12 16 15M98 35l17-15-1 18" fill="url(#${uid}-cat-ear)"/>
+        <path d="M42 54c0-25 17-39 39-39s39 14 39 39c0 25-17 42-39 42S42 79 42 54Z" fill="url(#${uid}-cat-fur)" stroke="#d9853e" stroke-width="2"/>
+        <path d="M55 70q-1 13 12 14 10 0 15-10 5 10 16 10 13-1 12-14-1-13-15-14H70Q56 56 55 70Z" fill="url(#${uid}-cat-light)"/>
         <g class="cat-eyes">
           <g v-if="face === 'sleep'"><path d="M61 56h10m20 0h10" stroke="#49352c" stroke-width="2.5" stroke-linecap="round"/></g>
           <g v-else-if="face === 'dizzy'"><path d="m61 50 10 10m0-10L61 60m31-10 10 10m0-10L92 60" stroke="#49352c" stroke-width="2.5" stroke-linecap="round"/></g>
