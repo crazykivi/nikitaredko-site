@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PetSprite, { type PetMode } from './PetSprite.vue'
 import PetBattleEnemy from './PetBattleEnemy.vue'
 import { usePetBody } from '../composables/usePetBody'
-import { feedPet, gainPetXp, petPet, petStats, setPetClass, setPetEquipment, tickPet, togglePet, type PetClass, type PetEquipmentSlot } from '../composables/usePet'
+import { feedPet, gainPetXp, petPet, petStats, setMagePath, setPetClass, tickPet, togglePet, type MagePath, type PetClass } from '../composables/usePet'
 
 const size = 104
 const pet = ref<HTMLButtonElement | null>(null)
@@ -20,13 +20,14 @@ const classes = [
   { id: 'rogue', name: 'Разбойник', icon: '↗', detail: 'Прыгает к цели и наносит быстрые удары' },
   { id: 'engineer', name: 'Инженер', icon: '⚙', detail: 'Вызывает двух мини-котят-помощников' }
 ] as const
-const hats = [{ id: 'none', label: 'Без шапки', level: 1 }, { id: 'beanie', label: 'Бини', level: 1 }, { id: 'helmet', label: 'Шлем', level: 2 }, { id: 'wizard', label: 'Колпак', level: 3 }] as const
-const weapons = [{ id: 'none', label: 'Без оружия', level: 1 }, { id: 'sword', label: 'Меч', level: 2 }, { id: 'staff', label: 'Посох', level: 3 }, { id: 'wrench', label: 'Ключ', level: 4 }] as const
-const tints = [{ id: 'orange', label: 'Оранжевый', level: 1 }, { id: 'cream', label: 'Кремовый', level: 2 }, { id: 'mint', label: 'Мятный', level: 3 }, { id: 'violet', label: 'Лиловый', level: 4 }] as const
-type EnemyKind = 'null' | 'leak' | 'glitch'
+const magePaths = [{ id: 'fire', name: 'Огонь', detail: 'Огненные снаряды усиливаются с уровнем. На 8 уровне открывается Большой взрыв.' }, { id: 'water', name: 'Вода', detail: 'Водяные снаряды замедляют врагов, а с 4 уровня замораживают их.' }] as const
+const fireUltimateReady = computed(() => petStats.class === 'mage' && petStats.magePath === 'fire' && petStats.level >= 8)
+type EnemyKind = 'null' | 'leak' | 'glitch' | 'crawler' | 'buffer'
 const enemy = ref<{ kind: EnemyKind; hp: number; maxHp: number; x: number; targetX: number; direction: number; phase: 'enter' | 'engage' | 'defeated'; nextAttackAt: number } | null>(null)
-const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }]
-const spellShot = ref<{ x: number; y: number; dx: number; dy: number } | null>(null)
+const enemies: { kind: EnemyKind; hp: number }[] = [{ kind: 'null', hp: 3 }, { kind: 'leak', hp: 5 }, { kind: 'glitch', hp: 7 }, { kind: 'crawler', hp: 4 }, { kind: 'buffer', hp: 9 }]
+const spellShot = ref<{ x: number; y: number; dx: number; dy: number; element: MagePath } | null>(null)
+const fireUltimate = ref(false)
+const helpers = ref([{ x: 0, y: 0 }, { x: 0, y: 0 }])
 let projectileTimer: ReturnType<typeof setTimeout> | undefined
 let encounterTimer: ReturnType<typeof setTimeout> | undefined
 let combatTimer: ReturnType<typeof setTimeout> | undefined
@@ -126,7 +127,7 @@ function onHide() { panelOpen.value = false; togglePet() }
 function onKeydown(event: KeyboardEvent) { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); panelOpen.value = !panelOpen.value } }
 function bar(value: number) { return { width: `${Math.round(value)}%` } }
 function chooseClass(value: PetClass) { setPetClass(value); say(classes.find(item => item.id === value)?.name ?? '') }
-function equip(slot: PetEquipmentSlot, value: string) { setPetEquipment(slot, value as never) }
+function chooseMagePath(value: MagePath) { if (petStats.level < 2) return; setMagePath(value); say(value === 'fire' ? 'Путь огня.' : 'Путь воды.') }
 function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
   clearTimeout(encounterTimer)
   if (!petStats.enabled) return
@@ -138,7 +139,7 @@ function scheduleEncounter(delay = 32000 + Math.random() * 26000) {
     const targetX = fromRight
       ? clamp(position.value.x + size + 22, 12, window.innerWidth - 104)
       : clamp(position.value.x - 86, 12, window.innerWidth - 104)
-    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900 }
+    enemy.value = { ...next, maxHp: next.hp, x: fromRight ? window.innerWidth + 20 : -104, targetX, direction, phase: 'enter', nextAttackAt: performance.now() + 900 }; helpers.value = [{ x: position.value.x - 25, y: ground() + 22 }, { x: position.value.x + 55, y: ground() + 22 }]
     say('!')
   }, delay)
 }
@@ -193,15 +194,19 @@ function updateBattle(dt: number, now: number) {
       const startY = position.value.y + 38
       const endX = current.x + 44
       const endY = Math.max(72, ground() + 28)
-      spellShot.value = { x: startX, y: startY, dx: endX - startX, dy: endY - startY }
+      spellShot.value = { x: startX, y: startY, dx: endX - startX, dy: endY - startY, element: petStats.magePath }
       mode.value = 'cast'
       modeUntil = now + 420
       current.nextAttackAt = now + 1050
       clearTimeout(projectileTimer)
       projectileTimer = setTimeout(() => {
-        if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, 2)
+        if (enemy.value === current && current.phase !== 'defeated') { damageEnemy(current, petStats.magePath === 'fire' ? 2 + Math.floor((petStats.level - 1) / 3) : 1 + Math.floor((petStats.level - 1) / 4)); if (petStats.magePath === 'water' && petStats.level >= 4) current.nextAttackAt += 700 }
         spellShot.value = null
       }, 360)
+    }
+    if (petStats.magePath === 'fire' && petStats.level >= 8 && now >= current.nextAttackAt + 700 && !fireUltimate.value) {
+      fireUltimate.value = true; mode.value = 'cast'; say('...'); current.nextAttackAt = now + 6500; clearTimeout(projectileTimer);
+      projectileTimer = setTimeout(() => { if (enemy.value === current && current.phase !== 'defeated') damageEnemy(current, 12); fireUltimate.value = false; if (enemy.value === current) { mode.value = 'dizzy'; modeUntil = performance.now() + 2600 } }, 2800)
     }
   } else if (archetype === 'rogue') {
     // A rogue makes a short leap-dash, then strikes at close range.
@@ -221,17 +226,11 @@ function updateBattle(dt: number, now: number) {
       }
     }
   } else if (archetype === 'engineer') {
-    // The engineer holds position while two small helpers attack in turns.
     facingRight.value = direction > 0
-    if (Math.abs(distance) > 230) {
-      position.value.x = clamp(position.value.x + direction * 100 * dt, 8, bounds().right)
-      mode.value = 'walk'
-    } else if (now >= current.nextAttackAt) {
-      mode.value = 'attack'
-      modeUntil = now + 260
-      damageEnemy(current, 2)
-      current.nextAttackAt = now + 900
-    }
+    const targets = [current.x - 26, current.x + 54]
+    helpers.value = helpers.value.map((helper, index) => { const dx = clamp(targets[index], 8, bounds().right) - helper.x; return { x: helper.x + Math.sign(dx) * Math.min(Math.abs(dx), 250 * dt), y: ground() + 22 } })
+    if (Math.abs(distance) > 250) { position.value.x = clamp(position.value.x + direction * 75 * dt, 8, bounds().right); mode.value = 'walk' }
+    else if (now >= current.nextAttackAt) { mode.value = 'idle'; damageEnemy(current, 2 + Math.floor((petStats.level - 1) / 5)); current.nextAttackAt = now + Math.max(650, 1050 - petStats.level * 35) }
   } else {
     // The guardian is deliberately a stationary front-line fighter.
     facingRight.value = direction > 0
@@ -257,7 +256,7 @@ function startCompanion() {
   lastTick = Date.now()
   scheduleEncounter()
 }
-function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; enemy.value = null; panelOpen.value = false }
+function stopCompanion() { cancelAnimationFrame(raf); raf = 0; body.stop(); clearInterval(tickTimer); tickTimer = undefined; clearTimeout(encounterTimer); clearTimeout(combatTimer); clearTimeout(projectileTimer); spellShot.value = null; fireUltimate.value = false; enemy.value = null; panelOpen.value = false }
 watch(() => petStats.enabled, enabled => enabled ? startCompanion() : stopCompanion())
 onMounted(() => {
   window.addEventListener('resize', resize)
