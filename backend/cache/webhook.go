@@ -38,6 +38,14 @@ type DocumentData struct {
 func (c *Cache) WebhookHandler(ctx *gin.Context) {
 	expectedSecret := os.Getenv("OUTLINE_WEBHOOK_SECRET")
 
+	// Fail-closed: без настроенного секрета вебхук не принимается,
+	// иначе endpoint открыт для всех и позволяет гонять трафик на Outline API.
+	if expectedSecret == "" {
+		log.Printf("[Webhook] Rejected: OUTLINE_WEBHOOK_SECRET is not configured")
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "Webhook authentication is not configured"})
+		return
+	}
+
 	const maxWebhookBodySize = 1 << 20 // 1 MB
 	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, maxWebhookBodySize)
 	rawBody, err := io.ReadAll(ctx.Request.Body)
@@ -46,7 +54,7 @@ func (c *Cache) WebhookHandler(ctx *gin.Context) {
 		return
 	}
 
-	if expectedSecret != "" && !validWebhookRequest(ctx, rawBody, expectedSecret) {
+	if !validWebhookRequest(ctx, rawBody, expectedSecret) {
 		ctx.JSON(http.StatusForbidden, gin.H{"error": "Invalid signature"})
 		return
 	}
@@ -63,15 +71,12 @@ func (c *Cache) WebhookHandler(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, gin.H{"status": "ok", "event": event.ID})
 }
 
-// Проверка подлинности запроса:
-//   - ?secret=... в query — для ручной проверки (curl, тесты);
-//   - Outline-Signature — штатная подпись Outline:
-//     HMAC-SHA256(secret, "<t>.<body>") в формате "t=<millis>,s=<hex>".
+// Проверка подлинности запроса по штатной подписи Outline:
+//   - Outline-Signature: HMAC-SHA256(secret, "<t>.<body>") в формате "t=<millis>,s=<hex>".
+//
+// Поддержка ?secret=... в query удалена: секрет попадал в access-логи
+// (gin.Logger логирует URL) и обходил replay-защиту по timestamp.
 func validWebhookRequest(ctx *gin.Context, rawBody []byte, expectedSecret string) bool {
-	if subtle.ConstantTimeCompare([]byte(ctx.Query("secret")), []byte(expectedSecret)) == 1 {
-		return true
-	}
-
 	sigHeader := ctx.GetHeader("Outline-Signature")
 	if sigHeader == "" {
 		log.Printf("[Webhook] Rejected: missing Outline-Signature header")
