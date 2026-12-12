@@ -15,7 +15,19 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestWebhookHandler_ValidPayload(t *testing.T) {
+// signedRequest строит запрос с валидной подписью Outline (Outline-Signature).
+func signedRequest(payload, secret string) *http.Request {
+	ts := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(ts + "."))
+	mac.Write([]byte(payload))
+	req := httptest.NewRequest("POST", "/webhook", bytes.NewBufferString(payload))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Outline-Signature", "t="+ts+",s="+hex.EncodeToString(mac.Sum(nil)))
+	return req
+}
+
+func TestWebhookHandler_NoSecret_Rejected(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
 
@@ -25,11 +37,52 @@ func TestWebhookHandler_ValidPayload(t *testing.T) {
 	_, r := gin.CreateTestContext(w)
 	r.POST("/webhook", c.WebhookHandler)
 
-	payload := `{"id":"evt-1","name":"documents.update","model":"document","action":"update","data":{},"timestamp":"2025-01-01T00:00:00Z"}`
+	payload := `{"id":"evt-1","name":"documents.update","model":"document","action":"update","data":{},"timestamp":""}`
 	req := httptest.NewRequest("POST", "/webhook", bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
 
 	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503 (fail-closed without secret)", w.Code)
+	}
+}
+
+func TestWebhookHandler_QuerySecret_Rejected(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-1","name":"test","model":"document","action":"update","data":{},"timestamp":""}`
+	req := httptest.NewRequest("POST", "/webhook?secret=mysecret", bytes.NewBufferString(payload))
+	req.Header.Set("Content-Type", "application/json")
+
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403 (query secret no longer accepted)", w.Code)
+	}
+}
+
+func TestWebhookHandler_ValidPayload(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-1","name":"documents.update","model":"document","action":"update","data":{},"timestamp":""}`
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
@@ -38,7 +91,8 @@ func TestWebhookHandler_ValidPayload(t *testing.T) {
 
 func TestWebhookHandler_InvalidJSON(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
 
 	c := New()
 
@@ -46,10 +100,7 @@ func TestWebhookHandler_InvalidJSON(t *testing.T) {
 	_, r := gin.CreateTestContext(w)
 	r.POST("/webhook", c.WebhookHandler)
 
-	req := httptest.NewRequest("POST", "/webhook", bytes.NewBufferString("not json"))
-	req.Header.Set("Content-Type", "application/json")
-
-	r.ServeHTTP(w, req)
+	r.ServeHTTP(w, signedRequest("not json", "mysecret"))
 
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400", w.Code)
@@ -68,10 +119,7 @@ func TestWebhookHandler_WithSecret_Valid(t *testing.T) {
 	r.POST("/webhook", c.WebhookHandler)
 
 	payload := `{"id":"evt-1","name":"test","model":"document","action":"update","data":{},"timestamp":""}`
-	req := httptest.NewRequest("POST", "/webhook?secret=mysecret", bytes.NewBufferString(payload))
-	req.Header.Set("Content-Type", "application/json")
-
-	r.ServeHTTP(w, req)
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
 
 	if w.Code != http.StatusOK {
 		t.Errorf("status = %d, want 200", w.Code)
@@ -90,10 +138,8 @@ func TestWebhookHandler_WithSecret_Invalid(t *testing.T) {
 	r.POST("/webhook", c.WebhookHandler)
 
 	payload := `{"id":"evt-1","name":"test","model":"document","action":"update","data":{},"timestamp":""}`
-	req := httptest.NewRequest("POST", "/webhook?secret=wrongsecret", bytes.NewBufferString(payload))
-	req.Header.Set("Content-Type", "application/json")
-
-	r.ServeHTTP(w, req)
+	// Подпись, сделанная другим секретом — должна быть отклонена.
+	r.ServeHTTP(w, signedRequest(payload, "wrongsecret"))
 
 	if w.Code != http.StatusForbidden {
 		t.Errorf("status = %d, want 403", w.Code)
@@ -102,7 +148,8 @@ func TestWebhookHandler_WithSecret_Invalid(t *testing.T) {
 
 func TestWebhookHandler_FlushesCache(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
 
 	c := New()
 	c.Set("articles_list", []string{"a", "b"})
@@ -116,10 +163,7 @@ func TestWebhookHandler_FlushesCache(t *testing.T) {
 	r.POST("/webhook", c.WebhookHandler)
 
 	payload := `{"id":"evt-1","name":"documents.update","model":"document","action":"update","data":{},"timestamp":""}`
-	req := httptest.NewRequest("POST", "/webhook", bytes.NewBufferString(payload))
-	req.Header.Set("Content-Type", "application/json")
-
-	r.ServeHTTP(w, req)
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
 
 	if _, found := c.Get("articles_list"); found {
 		t.Error("cache should be flushed after webhook")
