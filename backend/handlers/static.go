@@ -1,14 +1,19 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"html"
 	"log"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	goldmarkhtml "github.com/yuin/goldmark/renderer/html"
 )
 
 var (
@@ -33,6 +38,18 @@ var (
 	}
 )
 
+const appMountMarker = `<div id="app"></div>`
+
+// Содержимое Outline рендерится на сервере для краулеров и AI-агентов,
+// которые не выполняют JS. Vue при монтировании очищает #app и заменяет его.
+var (
+	staticMarkdown = goldmark.New(
+		goldmark.WithExtensions(extension.GFM),
+		goldmark.WithRendererOptions(goldmarkhtml.WithHardWraps()),
+	)
+	reContainerMarker = regexp.MustCompile(`(?m)^:::(?:\s*[A-Za-z-]+)?\s*$`)
+)
+
 var staticPagesSEO = map[string][2]string{
 	"/about": {"Обо мне | Nikita Redko", "Кто я такой: карьерный путь, технологии и факты."},
 	"/uses":  {"Uses | Nikita Redko", "Моё рабочее место: железо, софт и инструменты."},
@@ -51,6 +68,7 @@ func (h *ArticleHandler) ServeFrontend(c *gin.Context) {
 		id := strings.TrimPrefix(path, "/articles/")
 		if article, ok := h.GetPublicArticle(id); ok {
 			body = h.injectArticleSEO(body, article, c)
+			body = injectArticleContent(body, article)
 		}
 	} else if meta, ok := staticPagesSEO[path]; ok {
 		body = injectStaticSEO(body, meta, c)
@@ -110,6 +128,93 @@ func (h *ArticleHandler) injectArticleSEO(htmlBody []byte, a *Article, c *gin.Co
 		"<script type=\"application/ld+json\">"+string(ld)+"</script>\n</head>", 1)
 
 	return []byte(s)
+}
+
+func injectArticleContent(htmlBody []byte, a *Article) []byte {
+	if a == nil {
+		return htmlBody
+	}
+	return injectPageContent(htmlBody, renderArticleStaticHTML(a))
+}
+
+func injectPageContent(htmlBody []byte, innerHTML string) []byte {
+	if innerHTML == "" || !bytes.Contains(htmlBody, []byte(appMountMarker)) {
+		return htmlBody
+	}
+	return bytes.Replace(htmlBody,
+		[]byte(appMountMarker),
+		[]byte(`<div id="app">`+innerHTML+`</div>`),
+		1)
+}
+
+func (h *ArticleHandler) serveStaticPage(c *gin.Context, contentHTML string) {
+	if len(h.indexHTML) == 0 {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	body := make([]byte, len(h.indexHTML))
+	copy(body, h.indexHTML)
+
+	if meta, ok := staticPagesSEO[c.Request.URL.Path]; ok {
+		body = injectStaticSEO(body, meta, c)
+	}
+	body = injectPageContent(body, contentHTML)
+
+	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
+}
+
+func isHTTPURL(raw string) bool {
+	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
+}
+
+func renderArticleStaticHTML(a *Article) string {
+	esc := html.EscapeString
+	var b strings.Builder
+
+	b.WriteString(`<article class="article-static">`)
+	b.WriteString(`<h1>` + esc(a.Title) + `</h1>`)
+
+	var meta []string
+	date := a.PublishedAt
+	if date == "" {
+		date = a.CreatedAt
+	}
+	if date != "" {
+		meta = append(meta, `<time datetime="`+esc(date)+`">`+esc(date)+`</time>`)
+	}
+	if a.ReadTime > 0 {
+		meta = append(meta, strconv.Itoa(a.ReadTime)+" мин чтения")
+	}
+	if len(meta) > 0 {
+		b.WriteString(`<p class="article-meta">` + strings.Join(meta, " &bull; ") + `</p>`)
+	}
+
+	if len(a.Tags) > 0 {
+		b.WriteString(`<ul class="article-tags">`)
+		for _, tag := range a.Tags {
+			b.WriteString(`<li>` + esc(tag) + `</li>`)
+		}
+		b.WriteString(`</ul>`)
+	}
+
+	b.WriteString(`<div class="article-body">`)
+	b.WriteString(renderArticleMarkdown(a.Content))
+	b.WriteString(`</div></article>`)
+
+	return b.String()
+}
+
+func renderArticleMarkdown(content string) string {
+	if strings.TrimSpace(content) == "" {
+		return ""
+	}
+
+	cleaned := reContainerMarker.ReplaceAllString(content, "")
+	var buf bytes.Buffer
+	if err := staticMarkdown.Convert([]byte(cleaned), &buf); err != nil {
+		return ""
+	}
+	return buf.String()
 }
 
 func injectStaticSEO(htmlBody []byte, meta [2]string, c *gin.Context) []byte {
