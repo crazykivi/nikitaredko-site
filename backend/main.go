@@ -134,6 +134,9 @@ func main() {
 				case "/uses":
 					usesHandler.ServePage(c)
 					return
+				case "/articles":
+					articleHandler.ServeArticlesPage(c)
+					return
 				}
 				articleHandler.ServeFrontend(c)
 			})

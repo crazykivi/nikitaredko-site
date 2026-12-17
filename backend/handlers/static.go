@@ -6,6 +6,7 @@ import (
 	"html"
 	"log"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -51,8 +52,9 @@ var (
 )
 
 var staticPagesSEO = map[string][2]string{
-	"/about": {"Обо мне | Nikita Redko", "Кто я такой: карьерный путь, технологии и факты."},
-	"/uses":  {"Uses | Nikita Redko", "Моё рабочее место: железо, софт и инструменты."},
+	"/about":    {"Обо мне | Nikita Redko", "Кто я такой: карьерный путь, технологии и факты."},
+	"/uses":     {"Uses | Nikita Redko", "Моё рабочее место: железо, софт и инструменты."},
+	"/articles": {"Статьи | Nikita Redko", "Статьи о разработке, архитектуре и инструментах."},
 }
 
 func (h *ArticleHandler) ServeFrontend(c *gin.Context) {
@@ -165,6 +167,107 @@ func (h *ArticleHandler) serveStaticPage(c *gin.Context, contentHTML string) {
 
 func isHTTPURL(raw string) bool {
 	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
+}
+
+// ServeArticlesPage отдаёт список статей в HTML для краулеров и AI-агентов.
+func (h *ArticleHandler) ServeArticlesPage(c *gin.Context) {
+	articles, err := h.getPublicArticles()
+	if err != nil {
+		h.ServeFrontend(c)
+		return
+	}
+
+	collectionID := c.Query("collection")
+	filtered := make([]Article, 0, len(articles))
+	for _, article := range articles {
+		if collectionID != "" && article.CollectionID != collectionID {
+			continue
+		}
+		filtered = append(filtered, article)
+	}
+
+	h.serveStaticPage(c, renderArticlesListStaticHTML(filtered, collectionID != ""))
+}
+
+func renderArticlesListStaticHTML(articles []Article, filtered bool) string {
+	esc := html.EscapeString
+	var b strings.Builder
+
+	b.WriteString(`<main class="articles-static">`)
+	if filtered {
+		b.WriteString(`<h1>Статьи в категории</h1>`)
+	} else {
+		b.WriteString(`<h1>Все статьи</h1>`)
+	}
+
+	if len(articles) == 0 {
+		if filtered {
+			b.WriteString(`<p>В этой категории пока нет статей</p>`)
+		} else {
+			b.WriteString(`<p>Пока нет статей</p>`)
+		}
+		b.WriteString(`</main>`)
+		return b.String()
+	}
+
+	b.WriteString(`<p>Всего: `)
+	b.WriteString(strconv.Itoa(len(articles)))
+	b.WriteString(`</p>`)
+	b.WriteString(`<ul class="articles-static-list">`)
+
+	for _, article := range articles {
+		b.WriteString(`<li><article>`)
+		b.WriteString(`<h2><a href="/articles/`)
+		b.WriteString(esc(url.PathEscape(article.ID)))
+		b.WriteString(`">`)
+		b.WriteString(esc(article.Title))
+		b.WriteString(`</a></h2>`)
+
+		var meta []string
+		date := article.CreatedAt
+		if date == "" {
+			date = article.PublishedAt
+		}
+		if date != "" {
+			displayDate := date
+			if idx := strings.Index(displayDate, "T"); idx > 0 {
+				displayDate = displayDate[:idx]
+			}
+			meta = append(meta, `<time datetime="`+esc(date)+`">`+esc(displayDate)+`</time>`)
+		}
+		if article.CollectionName != "" {
+			meta = append(meta, esc(article.CollectionName))
+		}
+		if article.ReadTime > 0 {
+			meta = append(meta, strconv.Itoa(article.ReadTime)+" мин чтения")
+		}
+		if len(meta) > 0 {
+			b.WriteString(`<p class="article-meta">`)
+			b.WriteString(strings.Join(meta, " &middot; "))
+			b.WriteString(`</p>`)
+		}
+
+		if excerpt := strings.Join(strings.Fields(article.Excerpt), " "); excerpt != "" {
+			b.WriteString(`<p>`)
+			b.WriteString(esc(excerpt))
+			b.WriteString(`</p>`)
+		}
+
+		if len(article.Tags) > 0 {
+			b.WriteString(`<ul class="article-tags">`)
+			for _, tag := range article.Tags {
+				b.WriteString(`<li>`)
+				b.WriteString(esc(tag))
+				b.WriteString(`</li>`)
+			}
+			b.WriteString(`</ul>`)
+		}
+
+		b.WriteString(`</article></li>`)
+	}
+
+	b.WriteString(`</ul></main>`)
+	return b.String()
 }
 
 func renderArticleStaticHTML(a *Article) string {
