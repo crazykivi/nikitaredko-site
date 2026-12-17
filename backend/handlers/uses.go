@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"context"
+	"errors"
+	"html"
 	"log"
 	"net/http"
 	"os"
@@ -47,12 +50,16 @@ func NewUsesHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) *
 	}
 }
 
-func (h *UsesHandler) GetUses(c *gin.Context) {
+var errUsesNotFound = errors.New("Uses page not found in Outline")
+
+func (h *UsesHandler) loadUses(ctx context.Context) (UsesResponse, error) {
 	cacheKey := "uses_page"
 	if cached, found := h.cache.Get(cacheKey); found {
-		log.Printf("[Cache] HIT: %s", cacheKey)
-		c.JSON(http.StatusOK, cached)
-		return
+		if response, ok := cached.(UsesResponse); ok {
+			log.Printf("[Cache] HIT: %s", cacheKey)
+			return response, nil
+		}
+		h.cache.Delete(cacheKey)
 	}
 	log.Printf("[Cache] MISS: %s", cacheKey)
 
@@ -63,10 +70,9 @@ func (h *UsesHandler) GetUses(c *gin.Context) {
 
 	if usesDocID != "" {
 		body := map[string]interface{}{"id": usesDocID}
-		data, err := h.articleHandler.callOutlineAPI(c.Request.Context(), "/api/documents.info", body)
+		data, err := h.articleHandler.callOutlineAPI(ctx, "/api/documents.info", body)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Uses page not found"})
-			return
+			return UsesResponse{}, errors.New("failed to fetch uses document")
 		}
 		var doc OutlineDocument
 		if err := json.Unmarshal(data, &doc); err == nil {
@@ -79,8 +85,7 @@ func (h *UsesHandler) GetUses(c *gin.Context) {
 	} else {
 		docs, err := h.articleHandler.fetchAllDocs()
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch"})
-			return
+			return UsesResponse{}, errors.New("failed to fetch documents")
 		}
 		for _, doc := range docs {
 			if strings.EqualFold(doc.Title, "Uses") || strings.EqualFold(doc.Title, "Setup") {
@@ -95,18 +100,97 @@ func (h *UsesHandler) GetUses(c *gin.Context) {
 	}
 
 	if content == "" {
-		c.JSON(http.StatusNotFound, gin.H{"error": "Uses page not found in Outline"})
-		return
+		return UsesResponse{}, errUsesNotFound
 	}
 
-	categories := parseUsesMarkdown(content)
 	response := UsesResponse{
-		Categories:  categories,
+		Categories:  parseUsesMarkdown(content),
 		LastUpdated: updatedAt,
 	}
 
 	h.cache.Set(cacheKey, response)
+	return response, nil
+}
+
+func (h *UsesHandler) GetUses(c *gin.Context) {
+	response, err := h.loadUses(c.Request.Context())
+	if err != nil {
+		if errors.Is(err, errUsesNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, response)
+}
+
+// ServePage отдаёт HTML страницы с готовым содержимым для краулеров и AI-агентов.
+func (h *UsesHandler) ServePage(c *gin.Context) {
+	response, err := h.loadUses(c.Request.Context())
+	if err != nil {
+		h.articleHandler.ServeFrontend(c)
+		return
+	}
+	h.articleHandler.serveStaticPage(c, renderUsesStaticHTML(response))
+}
+
+func renderUsesStaticHTML(resp UsesResponse) string {
+	esc := html.EscapeString
+	var b strings.Builder
+
+	b.WriteString(`<main class="uses-static">`)
+	b.WriteString(`<h1>Что я использую</h1>`)
+	b.WriteString(`<p>Список железа, софта и инструментов, которые помогают мне кодить каждый день. `)
+	b.WriteString(`Вдохновлено <a href="https://uses.tech/" rel="noopener noreferrer">uses.tech</a>.</p>`)
+
+	if resp.LastUpdated != "" {
+		b.WriteString(`<p class="page-updated"><time datetime="`)
+		b.WriteString(esc(resp.LastUpdated))
+		b.WriteString(`">`)
+		b.WriteString(esc(resp.LastUpdated))
+		b.WriteString(`</time></p>`)
+	}
+
+	for _, category := range resp.Categories {
+		b.WriteString(`<section>`)
+		b.WriteString(`<h2>`)
+		b.WriteString(esc(category.Title))
+		b.WriteString(`</h2>`)
+		if category.Description != "" {
+			b.WriteString(`<p>`)
+			b.WriteString(esc(category.Description))
+			b.WriteString(`</p>`)
+		}
+		if len(category.Items) > 0 {
+			b.WriteString(`<ul>`)
+			for _, item := range category.Items {
+				b.WriteString(`<li>`)
+				if isHTTPURL(item.URL) {
+					b.WriteString(`<a href="`)
+					b.WriteString(esc(item.URL))
+					b.WriteString(`" rel="noopener noreferrer">`)
+					b.WriteString(esc(item.Name))
+					b.WriteString(`</a>`)
+				} else {
+					b.WriteString(`<h3>`)
+					b.WriteString(esc(item.Name))
+					b.WriteString(`</h3>`)
+				}
+				if item.Description != "" {
+					b.WriteString(`<p>`)
+					b.WriteString(esc(item.Description))
+					b.WriteString(`</p>`)
+				}
+				b.WriteString(`</li>`)
+			}
+			b.WriteString(`</ul>`)
+		}
+		b.WriteString(`</section>`)
+	}
+
+	b.WriteString(`</main>`)
+	return b.String()
 }
 
 func parseUsesMarkdown(content string) []UsesCategory {

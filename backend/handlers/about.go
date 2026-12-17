@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"html"
 	"log"
 	"net/http"
 	"os"
@@ -64,12 +67,16 @@ func NewAboutHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) 
 	}
 }
 
-func (h *AboutHandler) GetAbout(c *gin.Context) {
+var errAboutNotFound = errors.New("About page not found in Outline")
+
+func (h *AboutHandler) loadAbout(ctx context.Context) (AboutResponse, error) {
 	cacheKey := "about_page"
 	if cached, found := h.cache.Get(cacheKey); found {
-		log.Printf("[Cache] HIT: %s", cacheKey)
-		c.JSON(http.StatusOK, cached)
-		return
+		if response, ok := cached.(AboutResponse); ok {
+			log.Printf("[Cache] HIT: %s", cacheKey)
+			return response, nil
+		}
+		h.cache.Delete(cacheKey)
 	}
 	log.Printf("[Cache] MISS: %s", cacheKey)
 
@@ -79,10 +86,9 @@ func (h *AboutHandler) GetAbout(c *gin.Context) {
 
 	if aboutDocID != "" {
 		body := map[string]interface{}{"id": aboutDocID}
-		data, err := h.articleHandler.callOutlineAPI(c.Request.Context(), "/api/documents.info", body)
+		data, err := h.articleHandler.callOutlineAPI(ctx, "/api/documents.info", body)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "About page not found"})
-			return
+			return AboutResponse{}, errors.New("failed to fetch about document")
 		}
 		var doc OutlineDocument
 		if err := json.Unmarshal(data, &doc); err == nil {
@@ -95,8 +101,7 @@ func (h *AboutHandler) GetAbout(c *gin.Context) {
 	} else {
 		docs, err := h.articleHandler.fetchAllDocs()
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch"})
-			return
+			return AboutResponse{}, errors.New("failed to fetch documents")
 		}
 		for _, doc := range docs {
 			if strings.EqualFold(doc.Title, "About") || strings.EqualFold(doc.Title, "Обо мне") {
@@ -111,15 +116,150 @@ func (h *AboutHandler) GetAbout(c *gin.Context) {
 	}
 
 	if content == "" {
-		c.JSON(http.StatusNotFound, gin.H{"error": "About page not found in Outline"})
-		return
+		return AboutResponse{}, errAboutNotFound
 	}
 
 	response := parseAboutMarkdown(content)
 	response.LastUpdated = updatedAt
 
 	h.cache.Set(cacheKey, response)
+	return response, nil
+}
+
+func (h *AboutHandler) GetAbout(c *gin.Context) {
+	response, err := h.loadAbout(c.Request.Context())
+	if err != nil {
+		if errors.Is(err, errAboutNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, response)
+}
+
+// ServePage отдаёт HTML страницы с готовым содержимым для краулеров и AI-агентов.
+func (h *AboutHandler) ServePage(c *gin.Context) {
+	response, err := h.loadAbout(c.Request.Context())
+	if err != nil {
+		h.articleHandler.ServeFrontend(c)
+		return
+	}
+	h.articleHandler.serveStaticPage(c, renderAboutStaticHTML(response))
+}
+
+func renderAboutStaticHTML(resp AboutResponse) string {
+	esc := html.EscapeString
+	var b strings.Builder
+
+	b.WriteString(`<main class="about-static">`)
+	b.WriteString(`<h1>Привет, я Никита</h1>`)
+
+	if resp.Intro != "" {
+		for _, p := range strings.Split(resp.Intro, "\n") {
+			if trimmed := strings.TrimSpace(p); trimmed != "" {
+				b.WriteString(`<p>`)
+				b.WriteString(esc(trimmed))
+				b.WriteString(`</p>`)
+			}
+		}
+	}
+	if resp.LastUpdated != "" {
+		b.WriteString(`<p class="page-updated"><time datetime="`)
+		b.WriteString(esc(resp.LastUpdated))
+		b.WriteString(`">`)
+		b.WriteString(esc(resp.LastUpdated))
+		b.WriteString(`</time></p>`)
+	}
+
+	if len(resp.Facts) > 0 {
+		b.WriteString(`<section><h2>Факты</h2><ul>`)
+		for _, fact := range resp.Facts {
+			b.WriteString(`<li><strong>`)
+			b.WriteString(esc(fact.Value))
+			b.WriteString(`</strong> — `)
+			b.WriteString(esc(fact.Label))
+			b.WriteString(`</li>`)
+		}
+		b.WriteString(`</ul></section>`)
+	}
+
+	if len(resp.Career) > 0 {
+		b.WriteString(`<section><h2>Карьера и опыт</h2>`)
+		for _, stage := range resp.Career {
+			b.WriteString(`<article>`)
+			b.WriteString(`<h3>`)
+			b.WriteString(esc(stage.Role))
+			b.WriteString(`</h3>`)
+			if stage.Company != "" {
+				b.WriteString(`<p>`)
+				b.WriteString(esc(stage.Company))
+				b.WriteString(`</p>`)
+			}
+			if stage.Period != "" {
+				b.WriteString(`<p><time>`)
+				b.WriteString(esc(stage.Period))
+				b.WriteString(`</time></p>`)
+			}
+			if stage.Description != "" {
+				b.WriteString(`<p>`)
+				b.WriteString(esc(stage.Description))
+				b.WriteString(`</p>`)
+			}
+			if len(stage.Highlights) > 0 {
+				b.WriteString(`<ul>`)
+				for _, hl := range stage.Highlights {
+					b.WriteString(`<li>`)
+					b.WriteString(esc(hl))
+					b.WriteString(`</li>`)
+				}
+				b.WriteString(`</ul>`)
+			}
+			b.WriteString(`</article>`)
+		}
+		b.WriteString(`</section>`)
+	}
+
+	if len(resp.Stack) > 0 {
+		b.WriteString(`<section><h2>Технологический стек</h2>`)
+		for _, group := range resp.Stack {
+			b.WriteString(`<section><h3>`)
+			b.WriteString(esc(group.Title))
+			b.WriteString(`</h3>`)
+			if group.Description != "" {
+				b.WriteString(`<p>`)
+				b.WriteString(esc(group.Description))
+				b.WriteString(`</p>`)
+			}
+			if len(group.Items) > 0 {
+				b.WriteString(`<ul>`)
+				for _, item := range group.Items {
+					b.WriteString(`<li>`)
+					if isHTTPURL(item.URL) {
+						b.WriteString(`<a href="`)
+						b.WriteString(esc(item.URL))
+						b.WriteString(`" rel="noopener noreferrer">`)
+						b.WriteString(esc(item.Name))
+						b.WriteString(`</a>`)
+					} else {
+						b.WriteString(esc(item.Name))
+					}
+					if item.Description != "" {
+						b.WriteString(` — `)
+						b.WriteString(esc(item.Description))
+					}
+					b.WriteString(`</li>`)
+				}
+				b.WriteString(`</ul>`)
+			}
+			b.WriteString(`</section>`)
+		}
+		b.WriteString(`</section>`)
+	}
+
+	b.WriteString(`</main>`)
+	return b.String()
 }
 
 var typeRules = map[string][]string{

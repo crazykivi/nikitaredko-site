@@ -219,6 +219,201 @@ func TestInjectArticleSEO(t *testing.T) {
 	}
 }
 
+func TestInjectArticleContent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	template := `<html><head></head><body><div id="app"></div><script type="module" src="/src/main.ts"></script></body></html>`
+
+	t.Run("renders markdown inside app container", func(t *testing.T) {
+		article := &Article{
+			ID:          "abc123",
+			Title:       "Тестовая <статья>",
+			Content:     "# Заголовок\n\nПервый абзац.\n\n:::warning\nВнимание\n:::\n\n- пункт 1\n- пункт 2\n",
+			PublishedAt: "2025-01-01T00:00:00Z",
+			ReadTime:    5,
+			Tags:        []string{"go", "vue"},
+		}
+
+		result := string(injectArticleContent([]byte(template), article))
+
+		mustContain := []string{
+			`<div id="app"><article class="article-static">`,
+			`<h1>Тестовая &lt;статья&gt;</h1>`,
+			`<time datetime="2025-01-01T00:00:00Z">2025-01-01T00:00:00Z</time>`,
+			`5 мин чтения`,
+			`<li>go</li>`,
+			`<h1>Заголовок</h1>`,
+			`<p>Первый абзац.</p>`,
+			`<p>Внимание</p>`,
+			`<li>пункт 1</li>`,
+			`</article></div>`,
+		}
+		for _, substr := range mustContain {
+			if !strings.Contains(result, substr) {
+				t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+			}
+		}
+
+		if strings.Contains(result, ":::warning") || strings.Contains(result, ":::") {
+			t.Errorf("container markers should be stripped\n\ngot: %s", result)
+		}
+	})
+
+	t.Run("drops raw html from markdown", func(t *testing.T) {
+		article := &Article{
+			ID:      "xss",
+			Title:   "XSS",
+			Content: "Текст\n\n<script>alert(1)</script>\n",
+		}
+
+		result := string(injectArticleContent([]byte(template), article))
+		if strings.Contains(result, "<script>alert(1)</script>") {
+			t.Errorf("raw html should not be rendered\n\ngot: %s", result)
+		}
+	})
+
+	t.Run("keeps html unchanged when app marker missing", func(t *testing.T) {
+		article := &Article{ID: "abc", Title: "Title", Content: "Text"}
+		input := `<html><body><div id="root"></div></body></html>`
+
+		result := string(injectArticleContent([]byte(input), article))
+		if result != input {
+			t.Errorf("template without #app marker should be unchanged\n\ngot: %s", result)
+		}
+	})
+}
+
+func TestRenderAboutStaticHTML(t *testing.T) {
+	resp := AboutResponse{
+		Intro: "Первый абзац\n<script>alert(1)</script>",
+		Facts: []AboutFact{
+			{Value: "10+", Label: "лет опыта <b>"},
+		},
+		Career: []CareerStage{
+			{
+				Period:      "2020 — н.в.",
+				Role:        "Разработчик <x>",
+				Company:     "Company",
+				Description: "Описание",
+				Highlights:  []string{"Highlight &"},
+			},
+		},
+		Stack: []StackGroup{
+			{
+				Title:       "Go",
+				Description: "Desc",
+				Items: []StackItem{
+					{Name: "Go <lang>", Description: "Язык", URL: "https://go.dev"},
+					{Name: "Evil", Description: "x", URL: "javascript:alert(1)"},
+				},
+			},
+		},
+		LastUpdated: "2025-01-01T00:00:00Z",
+	}
+
+	result := renderAboutStaticHTML(resp)
+
+	mustContain := []string{
+		`<main class="about-static">`,
+		`<h1>Привет, я Никита</h1>`,
+		`<p>Первый абзац</p>`,
+		`&lt;script&gt;alert(1)&lt;/script&gt;`,
+		`<time datetime="2025-01-01T00:00:00Z">2025-01-01T00:00:00Z</time>`,
+		`<strong>10+</strong> — лет опыта &lt;b&gt;`,
+		`<h3>Разработчик &lt;x&gt;</h3>`,
+		`<li>Highlight &amp;</li>`,
+		`<a href="https://go.dev" rel="noopener noreferrer">Go &lt;lang&gt;</a>`,
+		`<li>Evil — x</li>`,
+	}
+	for _, substr := range mustContain {
+		if !strings.Contains(result, substr) {
+			t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+		}
+	}
+
+	mustNotContain := []string{
+		"<script>alert(1)</script>",
+		`href="javascript:`,
+	}
+	for _, substr := range mustNotContain {
+		if strings.Contains(result, substr) {
+			t.Errorf("result should NOT contain %q\n\ngot: %s", substr, result)
+		}
+	}
+}
+
+func TestRenderUsesStaticHTML(t *testing.T) {
+	resp := UsesResponse{
+		Categories: []UsesCategory{
+			{
+				Title:       "Железо <h>",
+				Description: "Описание",
+				Items: []UsesItem{
+					{Name: "Mac", Description: "Ноутбук", URL: "https://apple.com"},
+					{Name: "Evil", Description: "x", URL: "javascript:alert(1)"},
+				},
+			},
+		},
+		LastUpdated: "2025-02-02T00:00:00Z",
+	}
+
+	result := renderUsesStaticHTML(resp)
+
+	mustContain := []string{
+		`<main class="uses-static">`,
+		`<h1>Что я использую</h1>`,
+		`<time datetime="2025-02-02T00:00:00Z">2025-02-02T00:00:00Z</time>`,
+		`<h2>Железо &lt;h&gt;</h2>`,
+		`<a href="https://apple.com" rel="noopener noreferrer">Mac</a>`,
+		`<h3>Evil</h3>`,
+	}
+	for _, substr := range mustContain {
+		if !strings.Contains(result, substr) {
+			t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+		}
+	}
+
+	mustNotContain := []string{
+		"<h>Железо",
+		`href="javascript:`,
+	}
+	for _, substr := range mustNotContain {
+		if strings.Contains(result, substr) {
+			t.Errorf("result should NOT contain %q\n\ngot: %s", substr, result)
+		}
+	}
+}
+
+func TestServeStaticPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	template := `<html><head>
+<title>nikitaredko</title>
+<meta name="description" content="Default" />
+</head><body><div id="app"></div></body></html>`
+
+	h := &ArticleHandler{indexHTML: []byte(template)}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/about", nil)
+	c.Request.Host = "nikitaredko.ru"
+
+	h.serveStaticPage(c, `<main class="about-static"><h1>Привет</h1></main>`)
+
+	result := w.Body.String()
+	if w.Code != 200 {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	for _, substr := range []string{
+		`<title>Обо мне | Nikita Redko</title>`,
+		`<div id="app"><main class="about-static"><h1>Привет</h1></main></div>`,
+	} {
+		if !strings.Contains(result, substr) {
+			t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+		}
+	}
+}
+
 func TestSEORegexMatchRealIndexHTML(t *testing.T) {
 	content, err := os.ReadFile("../../index.html")
 	if err != nil {

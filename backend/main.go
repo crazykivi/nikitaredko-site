@@ -127,6 +127,14 @@ func main() {
 						}
 					}
 				}
+				switch path {
+				case "/about":
+					aboutHandler.ServePage(c)
+					return
+				case "/uses":
+					usesHandler.ServePage(c)
+					return
+				}
 				articleHandler.ServeFrontend(c)
 			})
 			log.Println("[Static] Serving frontend from ./dist")
