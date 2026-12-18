@@ -16,14 +16,30 @@
   <meta name="theme-color" content="#09090b" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="preload" as="image" href="/dirt.svg" type="image/svg+xml" />
+  <script src="/theme-init.js"></script>
   <style>
+    html {
+      background-color: #ffffff;
+      color: #09090b;
+      color-scheme: light;
+    }
+    html.dark {
+      background-color: #09090b;
+      color: #fafafa;
+      color-scheme: dark;
+    }
+    html.charcoal {
+      background-color: #241c13;
+      color: #ffffff;
+      color-scheme: dark;
+    }
     .articles-static,
     .article-static,
     .about-static,
     .uses-static {
       max-width: 48rem;
       margin: 0 auto;
-      padding: 2rem 1rem;
+      padding: 6.5rem 1rem 2.5rem;
       line-height: 1.6;
     }
     .articles-static h1,
