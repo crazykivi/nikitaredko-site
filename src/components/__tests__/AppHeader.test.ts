@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { nextTick, type Ref } from 'vue'
+import { nextTick } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import AppHeader from '../AppHeader.vue'
 import { playMcSound, stopMcSound } from '../../utils/mcSounds'

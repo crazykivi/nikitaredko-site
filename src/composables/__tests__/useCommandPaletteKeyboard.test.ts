@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { ref, computed, type Ref, type ComputedRef } from 'vue'
+import type { Mock } from 'vitest'
 import { useCommandPaletteKeyboard } from '../useCommandPaletteKeyboard'
 import type { Command } from '../../types/commandPalette'
 
@@ -26,10 +27,10 @@ describe('useCommandPaletteKeyboard', () => {
     let selectedIndex: Ref<number>
     let commands: Ref<Command[]>
     let flatCommands: ComputedRef<Command[]>
-    let onExecute: ReturnType<typeof vi.fn>
-    let onOpen: ReturnType<typeof vi.fn>
-    let onClose: ReturnType<typeof vi.fn>
-    let onQuickNavigate: ReturnType<typeof vi.fn>
+    let onExecute: Mock<(cmd: Command) => void>
+    let onOpen: Mock<() => void>
+    let onClose: Mock<() => void>
+    let onQuickNavigate: Mock<(index: number) => void>
     let handleGlobalKeydown: (e: KeyboardEvent) => void
 
     beforeEach(() => {
@@ -38,10 +39,10 @@ describe('useCommandPaletteKeyboard', () => {
         selectedIndex = ref(0)
         commands = ref([makeCommand('a'), makeCommand('b'), makeCommand('c')])
         flatCommands = computed(() => commands.value)
-        onExecute = vi.fn()
-        onOpen = vi.fn()
-        onClose = vi.fn()
-        onQuickNavigate = vi.fn()
+        onExecute = vi.fn<(cmd: Command) => void>()
+        onOpen = vi.fn<() => void>()
+        onClose = vi.fn<() => void>()
+        onQuickNavigate = vi.fn<(index: number) => void>()
         ;({ handleGlobalKeydown } = useCommandPaletteKeyboard({
             isOpen,
             selectedIndex,
