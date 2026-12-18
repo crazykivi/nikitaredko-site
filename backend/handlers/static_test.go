@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+
+	"nikitaredko-backend/cache"
 )
 
 // Общий HTML-шаблон для тестов
@@ -411,6 +413,101 @@ func TestServeStaticPage(t *testing.T) {
 		if !strings.Contains(result, substr) {
 			t.Errorf("result should contain %q\n\ngot: %s", substr, result)
 		}
+	}
+}
+
+func TestRenderArticlesListStaticHTML(t *testing.T) {
+	articles := []Article{
+		{
+			ID:             "abc-123",
+			Title:          "Первая <статья>",
+			Excerpt:        "Краткое\nописание <b>",
+			CreatedAt:      "2025-01-01T00:00:00Z",
+			ReadTime:       5,
+			Tags:           []string{"go", "vue <3"},
+			CollectionName: "Dev",
+		},
+	}
+
+	result := renderArticlesListStaticHTML(articles, false)
+
+	mustContain := []string{
+		`<main class="articles-static">`,
+		`<h1>Все статьи</h1>`,
+		`<p>Всего: 1</p>`,
+		`<a href="/articles/abc-123">Первая &lt;статья&gt;</a>`,
+		`<time datetime="2025-01-01T00:00:00Z">2025-01-01</time>`,
+		`Dev &middot; 5 мин чтения`,
+		`<p>Краткое описание &lt;b&gt;</p>`,
+		`<li>go</li>`,
+		`<li>vue &lt;3</li>`,
+	}
+	for _, substr := range mustContain {
+		if !strings.Contains(result, substr) {
+			t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+		}
+	}
+
+	if strings.Contains(result, "<статья>") || strings.Contains(result, "<b>") {
+		t.Errorf("raw html should be escaped\n\ngot: %s", result)
+	}
+
+	t.Run("empty list", func(t *testing.T) {
+		empty := renderArticlesListStaticHTML(nil, false)
+		if !strings.Contains(empty, "<p>Пока нет статей</p>") {
+			t.Errorf("expected empty message, got: %s", empty)
+		}
+	})
+
+	t.Run("empty filtered list", func(t *testing.T) {
+		empty := renderArticlesListStaticHTML(nil, true)
+		if !strings.Contains(empty, "<h1>Статьи в категории</h1>") ||
+			!strings.Contains(empty, "<p>В этой категории пока нет статей</p>") {
+			t.Errorf("expected filtered empty message, got: %s", empty)
+		}
+	})
+}
+
+func TestServeArticlesPage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CACHE_TTL_MINUTES", "30")
+
+	template := `<html><head>
+<title>nikitaredko</title>
+<meta name="description" content="Default" />
+</head><body><div id="app"></div></body></html>`
+
+	h := &ArticleHandler{
+		cache:     cache.New(),
+		indexHTML: []byte(template),
+	}
+	h.cache.Set("public_articles_processed", []Article{
+		{ID: "aa", Title: "Первая", CollectionID: "c1", CollectionName: "Go"},
+		{ID: "bb", Title: "Вторая", CollectionID: "c2", CollectionName: "Vue"},
+	})
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", "/articles?collection=c1", nil)
+	c.Request.Host = "nikitaredko.ru"
+
+	h.ServeArticlesPage(c)
+
+	result := w.Body.String()
+	if w.Code != 200 {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	for _, substr := range []string{
+		`<title>Статьи | Nikita Redko</title>`,
+		`<h1>Статьи в категории</h1>`,
+		`<a href="/articles/aa">Первая</a>`,
+	} {
+		if !strings.Contains(result, substr) {
+			t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+		}
+	}
+	if strings.Contains(result, `/articles/bb`) {
+		t.Errorf("other collection article should be filtered out\n\ngot: %s", result)
 	}
 }
 
