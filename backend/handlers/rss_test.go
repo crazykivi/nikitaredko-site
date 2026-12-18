@@ -96,6 +96,8 @@ func TestGetRSS(t *testing.T) {
 		docs = append(docs,
 			OutlineDocument{ID: "draft", Title: "Draft", Text: "draft", CreatedAt: "2025-02-01T00:00:00Z", PublishedAt: nil, CollectionID: "c1"},
 			OutlineDocument{ID: "secret", Title: "Secret", Text: "secret", CreatedAt: "2025-02-02T00:00:00Z", PublishedAt: &now, CollectionID: "c2"},
+			OutlineDocument{ID: "archived", Title: "Archived", Text: "archived", CreatedAt: "2025-02-03T00:00:00Z", PublishedAt: &now, ArchivedAt: &now, CollectionID: "c1"},
+			OutlineDocument{ID: "deleted", Title: "Deleted", Text: "deleted", CreatedAt: "2025-02-04T00:00:00Z", PublishedAt: &now, DeletedAt: &now, CollectionID: "c1"},
 		)
 
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
@@ -147,7 +149,8 @@ func TestGetRSS(t *testing.T) {
 			t.Error("expected non-empty pubDate")
 		}
 		for _, item := range feed.Channel.Items {
-			if item.GUID == "draft" || item.GUID == "secret" {
+			switch item.GUID {
+			case "draft", "secret", "archived", "deleted":
 				t.Errorf("unexpected item %q in feed", item.GUID)
 			}
 		}
