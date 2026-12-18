@@ -52,6 +52,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Typecheck
+        run: npx vue-tsc -b
+
       - name: Run tests with coverage
         run: npm run test:coverage
 
