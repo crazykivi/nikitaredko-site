@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { primeMcSounds } from './utils/mcSounds'
 import { useTheme } from './composables/useTheme'
 import { useCaveSounds } from './composables/useCaveSounds'
@@ -22,8 +23,14 @@ useCaveSounds(mode)
 useUiClickSound()
 useLadderSound()
 
-onMounted(() => {
+const router = useRouter()
+const transitionsEnabled = ref(false)
+
+onMounted(async () => {
   window.addEventListener('pointerdown', primeMcSounds, { once: true })
+  await router.isReady()
+  await nextTick()
+  transitionsEnabled.value = true
 })
 </script>
 
@@ -35,7 +42,7 @@ onMounted(() => {
     <OfflineBanner />
     <main class="flex-1 flex flex-col pt-16">
       <router-view v-slot="{ Component }">
-        <transition name="fade" mode="out-in">
+        <transition name="fade" mode="out-in" :css="transitionsEnabled">
           <component :is="Component" />
         </transition>
       </router-view>
