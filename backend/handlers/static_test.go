@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"bytes"
 	"fmt"
+	"log"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -649,6 +651,226 @@ func TestServeArticlesPagePagination(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestIsHTTPURL(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"https url", "https://example.com", true},
+		{"http url", "http://example.com", true},
+		{"ftp url", "ftp://example.com", false},
+		{"protocol relative", "//example.com", false},
+		{"no scheme", "example.com", false},
+		{"uppercase scheme", "HTTPS://example.com", false},
+		{"empty", "", false},
+		{"javascript scheme", "javascript:alert(1)", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := isHTTPURL(tt.raw); got != tt.want {
+				t.Errorf("isHTTPURL(%q) = %v, want %v", tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderArticleMarkdown(t *testing.T) {
+	tests := []struct {
+		name        string
+		content     string
+		wantExact   string
+		mustContain []string
+		mustExclude []string
+	}{
+		{
+			name:      "empty content",
+			content:   "",
+			wantExact: "",
+		},
+		{
+			name:      "whitespace only",
+			content:   "   \n\t ",
+			wantExact: "",
+		},
+		{
+			name:        "bold markdown",
+			content:     "**bold**",
+			mustContain: []string{"<strong>bold</strong>"},
+		},
+		{
+			name:        "heading markdown",
+			content:     "# Heading",
+			mustContain: []string{"<h1>Heading</h1>"},
+		},
+		{
+			name:        "markdown link",
+			content:     "[x](https://example.com)",
+			mustContain: []string{`<a href="https://example.com">x</a>`},
+		},
+		{
+			name:        "raw html is omitted",
+			content:     "<script>alert(1)</script>",
+			mustContain: []string{"raw HTML omitted"},
+			mustExclude: []string{"<script>alert"},
+		},
+		{
+			name:        "container marker lines removed",
+			content:     "::: note\ntext\n:::",
+			mustContain: []string{"text"},
+			mustExclude: []string{":::", "note"},
+		},
+		{
+			name:        "hard wraps insert br",
+			content:     "line1\nline2",
+			mustContain: []string{"line1<br", "line2"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := renderArticleMarkdown(tt.content)
+			if tt.wantExact != "" || tt.content == "" || strings.TrimSpace(tt.content) == "" {
+				if got != tt.wantExact {
+					t.Errorf("renderArticleMarkdown() = %q, want %q", got, tt.wantExact)
+				}
+			}
+			for _, substr := range tt.mustContain {
+				if !strings.Contains(got, substr) {
+					t.Errorf("result should contain %q, got %q", substr, got)
+				}
+			}
+			for _, substr := range tt.mustExclude {
+				if strings.Contains(got, substr) {
+					t.Errorf("result should NOT contain %q, got %q", substr, got)
+				}
+			}
+		})
+	}
+}
+
+func TestServeFrontend(t *testing.T) {
+	doServe := func(t *testing.T, h *ArticleHandler, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		return performRequest(t, func(r *gin.Engine) {
+			r.NoRoute(h.ServeFrontend)
+		}, "GET", path, nil)
+	}
+
+	t.Run("empty index html returns 404", func(t *testing.T) {
+		h := &ArticleHandler{}
+		w := doServe(t, h, "/")
+		if w.Code != 404 {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if strings.Contains(w.Body.String(), `<div id="app">`) {
+			t.Errorf("404 body should not contain frontend markup: %q", w.Body.String())
+		}
+	})
+
+	t.Run("plain path serves base html", func(t *testing.T) {
+		h := &ArticleHandler{indexHTML: []byte(testIndexWithAppMarker)}
+		w := doServe(t, h, "/some-path")
+		if w.Code != 200 {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
+			t.Errorf("Content-Type = %q", ct)
+		}
+		if w.Body.String() != testIndexWithAppMarker {
+			t.Errorf("body altered unexpectedly: %s", w.Body.String())
+		}
+	})
+
+	t.Run("static pages get seo", func(t *testing.T) {
+		tests := []struct {
+			path      string
+			wantTitle string
+		}{
+			{"/about", `<title>Обо мне | Nikita Redko</title>`},
+			{"/uses", `<title>Uses | Nikita Redko</title>`},
+			{"/articles", `<title>Статьи | Nikita Redko</title>`},
+		}
+		for _, tt := range tests {
+			t.Run(tt.path, func(t *testing.T) {
+				h := &ArticleHandler{indexHTML: []byte(testIndexWithAppMarker)}
+				w := doServe(t, h, tt.path)
+				if w.Code != 200 {
+					t.Fatalf("status = %d, want 200", w.Code)
+				}
+				if !strings.Contains(w.Body.String(), tt.wantTitle) {
+					t.Errorf("body should contain %q, body=%s", tt.wantTitle, w.Body.String())
+				}
+			})
+		}
+	})
+
+	t.Run("article route injects seo and content", func(t *testing.T) {
+		ch := newTestCache(t)
+		ch.Set("public_articles_processed", []Article{{
+			ID:             "aa",
+			Title:          "Test Article",
+			Excerpt:        "Desc",
+			Content:        "**hi**",
+			CreatedAt:      "2025-01-01T00:00:00Z",
+			PublishedAt:    "2025-01-02T00:00:00Z",
+			ReadTime:       1,
+			Tags:           []string{"go"},
+			CollectionName: "Blog",
+		}})
+		h := &ArticleHandler{indexHTML: []byte(testIndexWithAppMarker), cache: ch}
+		w := doServe(t, h, "/articles/aa")
+		if w.Code != 200 {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		body := w.Body.String()
+		for _, substr := range []string{
+			`<title>Test Article | Nikita Redko</title>`,
+			`<article class="article-static">`,
+			`<strong>hi</strong>`,
+			`content="http://example.com/api/og/aa"`,
+		} {
+			if !strings.Contains(body, substr) {
+				t.Errorf("body should contain %q\n\nbody=%s", substr, body)
+			}
+		}
+	})
+
+	t.Run("unknown article serves base html", func(t *testing.T) {
+		ch := newTestCache(t)
+		ch.Set("public_articles_processed", []Article{})
+		h := &ArticleHandler{indexHTML: []byte(testIndexWithAppMarker), cache: ch}
+		w := doServe(t, h, "/articles/unknown")
+		if w.Code != 200 {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		body := w.Body.String()
+		if body != testIndexWithAppMarker {
+			t.Errorf("body should be unchanged, body=%s", body)
+		}
+	})
+}
+
+func TestValidateSEOTemplate(t *testing.T) {
+	var buf bytes.Buffer
+	oldWriter := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() {
+		log.SetOutput(oldWriter)
+	})
+
+	ValidateSEOTemplate([]byte("<html></html>"))
+	if !strings.Contains(buf.String(), "missing SEO patterns") {
+		t.Errorf("expected missing patterns warning, log=%q", buf.String())
+	}
+
+	buf.Reset()
+	ValidateSEOTemplate([]byte(testHTMLTemplate))
+	if !strings.Contains(buf.String(), "validated: all") {
+		t.Errorf("expected validated log, log=%q", buf.String())
 	}
 }
 

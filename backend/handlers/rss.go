@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/xml"
 	"fmt"
 	"log"
 	"net/http"
@@ -29,21 +31,31 @@ type RSSData struct {
 	Items       []RSSItem
 }
 
+func xmlEscape(s string) string {
+	var buf bytes.Buffer
+	_ = xml.EscapeText(&buf, []byte(s))
+	return buf.String()
+}
+
+func xmlCDATA(s string) string {
+	return strings.ReplaceAll(s, "]]>", "]]]]><![CDATA[>")
+}
+
 const rssTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>{{.Title}}</title>
-    <link>{{.Link}}</link>
-    <description>{{.Description}}</description>
-    <lastBuildDate>{{.LastBuild}}</lastBuildDate>
-    <atom:link href="{{.Link}}/api/rss.xml" rel="self" type="application/rss+xml"/>
+    <title>{{xmlEscape .Title}}</title>
+    <link>{{xmlEscape .Link}}</link>
+    <description>{{xmlEscape .Description}}</description>
+    <lastBuildDate>{{xmlEscape .LastBuild}}</lastBuildDate>
+    <atom:link href="{{xmlEscape .Link}}/api/rss.xml" rel="self" type="application/rss+xml"/>
     {{range .Items}}
     <item>
-      <title><![CDATA[{{.Title}}]]></title>
-      <link>{{.Link}}</link>
-      <description><![CDATA[{{.Description}}]]></description>
-      <pubDate>{{.PubDate}}</pubDate>
-      <guid isPermaLink="false">{{.GUID}}</guid>
+      <title><![CDATA[{{xmlCDATA .Title}}]]></title>
+      <link>{{xmlEscape .Link}}</link>
+      <description><![CDATA[{{xmlCDATA .Description}}]]></description>
+      <pubDate>{{xmlEscape .PubDate}}</pubDate>
+      <guid isPermaLink="false">{{xmlEscape .GUID}}</guid>
     </item>
     {{end}}
   </channel>
@@ -136,7 +148,10 @@ func (h *ArticleHandler) GetRSS(c *gin.Context) {
 		Items:       items,
 	}
 
-	tmpl, err := template.New("rss").Parse(rssTemplate)
+	tmpl, err := template.New("rss").Funcs(template.FuncMap{
+		"xmlEscape": xmlEscape,
+		"xmlCDATA":  xmlCDATA,
+	}).Parse(rssTemplate)
 	if err != nil {
 		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to parse template"})
 		return

@@ -1,0 +1,1372 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+
+	"nikitaredko-backend/cache"
+)
+
+const testIndexWithAppMarker = `<html><head>
+<title>default</title>
+<meta name="description" content="Default" />
+<meta property="og:title" content="Default" />
+<meta property="og:description" content="Default" />
+<meta property="og:url" content="Default" />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="Default" />
+</head><body><div id="app"></div></body></html>`
+
+type outlineMock struct {
+	srv    *httptest.Server
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func newOutlineMock(t *testing.T, routes map[string]http.HandlerFunc) *outlineMock {
+	t.Helper()
+	m := &outlineMock{counts: map[string]int{}}
+	m.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.mu.Lock()
+		m.counts[r.URL.Path]++
+		m.mu.Unlock()
+
+		if r.Header.Get("Authorization") != "Bearer test-key" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if h, ok := routes[r.URL.Path]; ok {
+			h(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(m.srv.Close)
+	return m
+}
+
+func (m *outlineMock) count(path string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.counts[path]
+}
+
+func (m *outlineMock) total() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total := 0
+	for _, c := range m.counts {
+		total += c
+	}
+	return total
+}
+
+func rawRoute(body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}
+}
+
+func okData(w http.ResponseWriter, data interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "data": data})
+}
+
+func collectionsRoute(colls ...OutlineCollection) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		okData(w, colls)
+	}
+}
+
+func docsRoute(docs ...OutlineDocument) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		okData(w, docs)
+	}
+}
+
+func infoRoute(doc OutlineDocument) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		okData(w, doc)
+	}
+}
+
+func errorRoute(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream failure", status)
+	}
+}
+
+func newTestCache(t *testing.T) *cache.Cache {
+	t.Helper()
+	t.Setenv("CACHE_TTL_MINUTES", "30")
+	return cache.New()
+}
+
+func newHTTPTestHandler(t *testing.T, mock *outlineMock, mutate ...func(*ArticleHandler)) *ArticleHandler {
+	t.Helper()
+	h := &ArticleHandler{
+		apiKey:              "test-key",
+		cache:               newTestCache(t),
+		allowAllCollections: true,
+	}
+	if mock != nil {
+		h.outlineURL = mock.srv.URL
+		h.httpClient = mock.srv.Client()
+	}
+	for _, fn := range mutate {
+		fn(h)
+	}
+	return h
+}
+
+func performRequest(t *testing.T, setup func(*gin.Engine), method, target string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	if setup != nil {
+		setup(r)
+	}
+	req := httptest.NewRequest(method, target, nil)
+	req.Host = "example.com"
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
+}
+
+func doGetArticle(t *testing.T, h *ArticleHandler, id string) *httptest.ResponseRecorder {
+	t.Helper()
+	return performRequest(t, func(r *gin.Engine) {
+		r.GET("/articles/:id", h.GetArticle)
+	}, http.MethodGet, "/articles/"+id, nil)
+}
+
+func TestGetArticle(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	created := "2025-01-01T00:00:00Z"
+
+	t.Run("success", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID:           "a1",
+				Title:        "Hello",
+				Text:         "Body text",
+				CreatedAt:    created,
+				PublishedAt:  &pub,
+				CollectionID: "c1",
+				Tags:         []string{"go"},
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "a1")
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		var art Article
+		if err := json.Unmarshal(w.Body.Bytes(), &art); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if art.ID != "a1" || art.Title != "Hello" {
+			t.Errorf("unexpected article: %+v", art)
+		}
+		if art.CollectionName != "Blog" {
+			t.Errorf("CollectionName = %q, want Blog", art.CollectionName)
+		}
+		if art.Excerpt != "Body text" {
+			t.Errorf("Excerpt = %q, want Body text", art.Excerpt)
+		}
+		if art.PublishedAt != pub || art.CreatedAt != created {
+			t.Errorf("dates = %q/%q, want %q/%q", art.PublishedAt, art.CreatedAt, pub, created)
+		}
+		if art.ReadTime < 1 {
+			t.Errorf("ReadTime = %d, want >= 1", art.ReadTime)
+		}
+		if mock.count("/api/documents.info") != 1 {
+			t.Errorf("documents.info calls = %d, want 1", mock.count("/api/documents.info"))
+		}
+	})
+
+	t.Run("not found via http 404", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusNotFound),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "missing")
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Article not found") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("not found via ok false not_found", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": rawRoute(`{"ok":false,"error":"not_found"}`),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "missing")
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+	})
+
+	t.Run("bad gateway on upstream 500 invalid json", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch article") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("bad gateway on network error", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, func(h *ArticleHandler) {
+			h.outlineURL = "http://127.0.0.1:0"
+			h.httpClient = &http.Client{}
+		})
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
+		}
+	})
+
+	t.Run("bad gateway on parse error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": rawRoute(`{"ok":true,"data":"not-an-object"}`),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to parse article") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("not found when doc id empty", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": rawRoute(`{"ok":true,"data":{"id":""}}`),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+	})
+
+	t.Run("hidden documents return 404", func(t *testing.T) {
+		now := created
+		tests := []struct {
+			name string
+			doc  OutlineDocument
+		}{
+			{
+				name: "archived",
+				doc: OutlineDocument{
+					ID: "a1", Title: "Archived", PublishedAt: &pub,
+					ArchivedAt: &now, CollectionID: "c1",
+				},
+			},
+			{
+				name: "deleted",
+				doc: OutlineDocument{
+					ID: "a1", Title: "Deleted", PublishedAt: &pub,
+					DeletedAt: &now, CollectionID: "c1",
+				},
+			},
+			{
+				name: "not published",
+				doc: OutlineDocument{
+					ID: "a1", Title: "Draft", PublishedAt: nil,
+					CollectionID: "c1",
+				},
+			},
+			{
+				name: "draft tag",
+				doc: OutlineDocument{
+					ID: "a1", Title: "Draft tag", PublishedAt: &pub,
+					Tags: []string{"draft"}, CollectionID: "c1",
+				},
+			},
+			{
+				name: "draft marker in content",
+				doc: OutlineDocument{
+					ID: "a1", Title: "Draft marker", PublishedAt: &pub,
+					Text: "text <!-- draft --> more", CollectionID: "c1",
+				},
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				mock := newOutlineMock(t, map[string]http.HandlerFunc{
+					"/api/documents.info": infoRoute(tt.doc),
+				})
+				h := newHTTPTestHandler(t, mock)
+				w := doGetArticle(t, h, "a1")
+				if w.Code != http.StatusNotFound {
+					t.Fatalf("status = %d, want 404, body=%s", w.Code, w.Body.String())
+				}
+			})
+		}
+	})
+
+	t.Run("forbidden collection returns 404", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Secret"}),
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "a1", Title: "Secret doc", PublishedAt: &pub,
+				CollectionID: "c1", Text: "x",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.allowAllCollections = false
+			h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+		})
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404, body=%s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("verify error returns 500 when allowlist enforced", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "a1", Title: "Doc", PublishedAt: &pub,
+				CollectionID: "c1", Text: "x",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.allowAllCollections = false
+			h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+		})
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500, body=%s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "Failed to verify article") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("article_cached", Article{ID: "cached", Title: "From Cache", Excerpt: "e"})
+		w := doGetArticle(t, h, "cached")
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var art Article
+		if err := json.Unmarshal(w.Body.Bytes(), &art); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if art.Title != "From Cache" {
+			t.Errorf("Title = %q, want From Cache", art.Title)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+}
+
+func TestCanServeDocument(t *testing.T) {
+	pub := "2025-01-01T00:00:00Z"
+	blogColl := map[string]OutlineCollection{
+		"c1": {ID: "c1", Name: "Blog"},
+	}
+
+	tests := []struct {
+		name         string
+		doc          OutlineDocument
+		mutate       func(*ArticleHandler)
+		seedColls    map[string]OutlineCollection
+		collsError   bool
+		wantAllowed  bool
+		wantCollName string
+		wantErr      bool
+	}{
+		{
+			name: "hidden document",
+			doc:  OutlineDocument{ID: "d1", PublishedAt: nil, CollectionID: "c1"},
+			mutate: func(h *ArticleHandler) {
+				h.allowAllCollections = true
+			},
+			wantAllowed: false,
+		},
+		{
+			name: "api error with allowAll fallback",
+			doc:  OutlineDocument{ID: "d1", PublishedAt: &pub, CollectionID: "c1"},
+			mutate: func(h *ArticleHandler) {
+				h.allowAllCollections = true
+			},
+			collsError:  true,
+			wantAllowed: true,
+		},
+		{
+			name: "api error without allowAll",
+			doc:  OutlineDocument{ID: "d1", PublishedAt: &pub, CollectionID: "c1"},
+			mutate: func(h *ArticleHandler) {
+				h.allowAllCollections = false
+				h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+			},
+			collsError:  true,
+			wantAllowed: false,
+			wantErr:     true,
+		},
+		{
+			name:         "missing collection with allowAll",
+			doc:          OutlineDocument{ID: "d1", PublishedAt: &pub, CollectionID: "unknown"},
+			mutate:       func(h *ArticleHandler) { h.allowAllCollections = true },
+			seedColls:    blogColl,
+			wantAllowed:  true,
+			wantCollName: "",
+		},
+		{
+			name: "missing collection without allowAll",
+			doc:  OutlineDocument{ID: "d1", PublishedAt: &pub, CollectionID: "unknown"},
+			mutate: func(h *ArticleHandler) {
+				h.allowAllCollections = false
+				h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+			},
+			seedColls:   blogColl,
+			wantAllowed: false,
+		},
+		{
+			name: "forbidden collection",
+			doc:  OutlineDocument{ID: "d1", PublishedAt: &pub, CollectionID: "c1"},
+			mutate: func(h *ArticleHandler) {
+				h.allowAllCollections = false
+				h.allowedCollectionsMap = map[string]struct{}{"secret": {}}
+			},
+			seedColls:   blogColl,
+			wantAllowed: false,
+		},
+		{
+			name:         "allowed collection",
+			doc:          OutlineDocument{ID: "d1", PublishedAt: &pub, CollectionID: "c1"},
+			mutate:       func(h *ArticleHandler) { h.allowAllCollections = true },
+			seedColls:    blogColl,
+			wantAllowed:  true,
+			wantCollName: "Blog",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mock *outlineMock
+			if tt.collsError {
+				mock = newOutlineMock(t, map[string]http.HandlerFunc{
+					"/api/collections.list": errorRoute(http.StatusInternalServerError),
+				})
+			} else {
+				mock = newOutlineMock(t, map[string]http.HandlerFunc{})
+			}
+			h := newHTTPTestHandler(t, mock, tt.mutate)
+			if tt.seedColls != nil {
+				h.cache.Set("collections_map_raw", tt.seedColls)
+			}
+
+			allowed, collName, err := h.canServeDocument(tt.doc)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if allowed != tt.wantAllowed {
+				t.Errorf("allowed = %v, want %v", allowed, tt.wantAllowed)
+			}
+			if collName != tt.wantCollName {
+				t.Errorf("collName = %q, want %q", collName, tt.wantCollName)
+			}
+		})
+	}
+}
+
+func TestListCollections(t *testing.T) {
+	t.Run("filters allowed collections", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c1", Name: "Blog"},
+				OutlineCollection{ID: "c2", Name: "Secret"},
+			),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.allowAllCollections = false
+			h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+		})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/collections", h.ListCollections)
+		}, http.MethodGet, "/api/collections", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []OutlineCollection
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "c1" {
+			t.Errorf("got = %+v, want only c1", got)
+		}
+	})
+
+	t.Run("api error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/collections", h.ListCollections)
+		}, http.MethodGet, "/api/collections", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch collections") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("collections_list", []OutlineCollection{{ID: "cached", Name: "Cached"}})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/collections", h.ListCollections)
+		}, http.MethodGet, "/api/collections", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []OutlineCollection
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "cached" {
+			t.Errorf("got = %+v, want cached", got)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+}
+
+func TestListArticles(t *testing.T) {
+	pub := "2025-01-01T00:00:00Z"
+
+	t.Run("tree filters hidden and forbidden and strips content", func(t *testing.T) {
+		parentID := "parent"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c1", Name: "Blog"},
+				OutlineCollection{ID: "c2", Name: "Secret"},
+			),
+			"/api/documents.list": docsRoute(
+				OutlineDocument{ID: "parent", Title: "Parent", CollectionID: "c1", PublishedAt: &pub, Text: "Parent body"},
+				OutlineDocument{ID: "child", Title: "Child", CollectionID: "c1", PublishedAt: &pub, ParentDocumentID: &parentID, Text: "Child body"},
+				OutlineDocument{ID: "draft", Title: "Draft", CollectionID: "c1", PublishedAt: nil, Text: "Draft body"},
+				OutlineDocument{ID: "secret", Title: "Secret doc", CollectionID: "c2", PublishedAt: &pub, Text: "Secret body"},
+			),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.allowAllCollections = false
+			h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+		})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles", h.ListArticles)
+		}, http.MethodGet, "/api/articles", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		var got []Article
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "parent" {
+			t.Fatalf("got roots = %+v, want only parent", got)
+		}
+		if got[0].Content != "" {
+			t.Errorf("root Content = %q, want empty", got[0].Content)
+		}
+		if len(got[0].Children) != 1 || got[0].Children[0].ID != "child" {
+			t.Fatalf("children = %+v, want child", got[0].Children)
+		}
+		if got[0].Children[0].Content != "" {
+			t.Errorf("child Content = %q, want empty", got[0].Children[0].Content)
+		}
+		if got[0].Children[0].Level != 1 {
+			t.Errorf("child Level = %d, want 1", got[0].Children[0].Level)
+		}
+	})
+
+	t.Run("collections error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles", h.ListArticles)
+		}, http.MethodGet, "/api/articles", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch collections") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("docs error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list":   errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles", h.ListArticles)
+		}, http.MethodGet, "/api/articles", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch articles") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("articles_list", []Article{{ID: "cached"}})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles", h.ListArticles)
+		}, http.MethodGet, "/api/articles", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []Article
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "cached" {
+			t.Errorf("got = %+v, want cached", got)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+}
+
+func TestListArticlesStructured(t *testing.T) {
+	pub := "2025-01-01T00:00:00Z"
+
+	t.Run("groups by collection and counts articles", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c1", Name: "Blog", Color: "#fff", Icon: "book"},
+				OutlineCollection{ID: "c2", Name: "Secret"},
+			),
+			"/api/documents.list": docsRoute(
+				OutlineDocument{ID: "d1", Title: "One", CollectionID: "c1", PublishedAt: &pub, Text: "one"},
+				OutlineDocument{ID: "d2", Title: "Two", CollectionID: "c1", PublishedAt: &pub, Text: "two"},
+				OutlineDocument{ID: "d3", Title: "Hidden coll", CollectionID: "c2", PublishedAt: &pub, Text: "three"},
+			),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.allowAllCollections = false
+			h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+		})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/structured", h.ListArticlesStructured)
+		}, http.MethodGet, "/api/articles/structured", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		var got []CollectionWithArticles
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 1 {
+			t.Fatalf("len = %d, want 1: %+v", len(got), got)
+		}
+		coll := got[0]
+		if coll.ID != "c1" || coll.Name != "Blog" || coll.Color != "#fff" || coll.Icon != "book" {
+			t.Errorf("collection = %+v", coll)
+		}
+		if coll.ArticleCount != 2 {
+			t.Errorf("ArticleCount = %d, want 2", coll.ArticleCount)
+		}
+		if len(coll.Articles) != 2 {
+			t.Fatalf("Articles len = %d, want 2", len(coll.Articles))
+		}
+		for _, a := range coll.Articles {
+			if a.Content != "" {
+				t.Errorf("article %s content not stripped: %q", a.ID, a.Content)
+			}
+		}
+	})
+
+	t.Run("collections error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/structured", h.ListArticlesStructured)
+		}, http.MethodGet, "/api/articles/structured", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch collections") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("docs error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list":   errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/structured", h.ListArticlesStructured)
+		}, http.MethodGet, "/api/articles/structured", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch articles") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("articles_structured", []CollectionWithArticles{{ID: "cached", Name: "Cached"}})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/structured", h.ListArticlesStructured)
+		}, http.MethodGet, "/api/articles/structured", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []CollectionWithArticles
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "cached" {
+			t.Errorf("got = %+v, want cached", got)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+}
+
+func TestSearchArticles(t *testing.T) {
+	seedArticles := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{
+			{ID: "1", Title: "Go Guide", Content: "about go", CreatedAt: "2025-01-01T00:00:00Z", Tags: []string{"go"}},
+			{ID: "2", Title: "Vue Guide", Content: "go in content", CreatedAt: "2025-01-03T00:00:00Z", Tags: []string{"vue"}},
+			{ID: "3", Title: "Go Advanced", Content: "x", CreatedAt: "2025-01-02T00:00:00Z"},
+		})
+	}
+
+	t.Run("empty query returns empty array", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if strings.TrimSpace(w.Body.String()) != "[]" {
+			t.Errorf("body = %q, want []", w.Body.String())
+		}
+	})
+
+	t.Run("matches sorted title first then createdAt desc", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q=go", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []Article
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != 3 {
+			t.Fatalf("len = %d, want 3: %+v", len(got), got)
+		}
+		gotIDs := []string{got[0].ID, got[1].ID, got[2].ID}
+		if strings.Join(gotIDs, ",") != "3,1,2" {
+			t.Errorf("order = %v, want [3 1 2]", gotIDs)
+		}
+		for _, a := range got {
+			if a.Content != "" {
+				t.Errorf("article %s content not cleared: %q", a.ID, a.Content)
+			}
+		}
+		if !strings.Contains(strings.Join(got[0].Tags, ","), "title-match") {
+			t.Errorf("article 3 tags = %v, want title-match", got[0].Tags)
+		}
+		if !strings.Contains(strings.Join(got[1].Tags, ","), "title-match") {
+			t.Errorf("article 1 tags = %v, want title-match", got[1].Tags)
+		}
+		if strings.Contains(strings.Join(got[2].Tags, ","), "title-match") {
+			t.Errorf("article 2 tags = %v, should not have title-match", got[2].Tags)
+		}
+	})
+
+	t.Run("api error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q=go", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch articles") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+}
+
+func TestGetArticlesFeed(t *testing.T) {
+	seedFeedArticles := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{
+			{ID: "1", Title: "One", CollectionID: "c1", Content: "body 1", CreatedAt: "2025-01-01T00:00:00Z"},
+			{ID: "2", Title: "Two", CollectionID: "c1", Content: "body 2", CreatedAt: "2025-01-02T00:00:00Z"},
+			{ID: "3", Title: "Three", CollectionID: "c1", Content: "body 3", CreatedAt: "2025-01-03T00:00:00Z"},
+			{ID: "4", Title: "Four", CollectionID: "c2", Content: "body 4", CreatedAt: "2025-01-04T00:00:00Z"},
+			{ID: "5", Title: "Five", CollectionID: "c2", Content: "body 5", CreatedAt: "2025-01-05T00:00:00Z"},
+		})
+	}
+
+	feedIDs := func(articles []Article) string {
+		ids := make([]string, len(articles))
+		for i, a := range articles {
+			ids[i] = a.ID
+		}
+		return strings.Join(ids, ",")
+	}
+
+	t.Run("defaults", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedFeedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/feed", h.GetArticlesFeed)
+		}, http.MethodGet, "/api/articles/feed", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var resp FeedResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if resp.Total != 5 || resp.Page != 1 || resp.Limit != 10 {
+			t.Errorf("meta = total:%d page:%d limit:%d, want 5/1/10", resp.Total, resp.Page, resp.Limit)
+		}
+		if len(resp.Articles) != 5 {
+			t.Fatalf("articles len = %d, want 5", len(resp.Articles))
+		}
+		if feedIDs(resp.Articles) != "1,2,3,4,5" {
+			t.Errorf("ids = %s", feedIDs(resp.Articles))
+		}
+		for _, a := range resp.Articles {
+			if a.Content != "" {
+				t.Errorf("article %s content not cleared", a.ID)
+			}
+		}
+	})
+
+	t.Run("pagination", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedFeedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/feed", h.GetArticlesFeed)
+		}, http.MethodGet, "/api/articles/feed?page=2&limit=2", nil)
+		var resp FeedResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if resp.Total != 5 || resp.Page != 2 || resp.Limit != 2 {
+			t.Errorf("meta = total:%d page:%d limit:%d", resp.Total, resp.Page, resp.Limit)
+		}
+		if feedIDs(resp.Articles) != "3,4" {
+			t.Errorf("ids = %s, want 3,4", feedIDs(resp.Articles))
+		}
+	})
+
+	t.Run("invalid limits and pages fall back to defaults", func(t *testing.T) {
+		tests := []struct {
+			name      string
+			query     string
+			wantPage  int
+			wantLimit int
+		}{
+			{"limit zero", "?limit=0", 1, 10},
+			{"limit over max", "?limit=101", 1, 10},
+			{"limit non numeric", "?limit=abc", 1, 10},
+			{"page zero", "?page=0", 1, 10},
+			{"page negative", "?page=-3", 1, 10},
+			{"page non numeric", "?page=abc", 1, 10},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				h := newHTTPTestHandler(t, nil, seedFeedArticles)
+				w := performRequest(t, func(r *gin.Engine) {
+					r.GET("/api/articles/feed", h.GetArticlesFeed)
+				}, http.MethodGet, "/api/articles/feed"+tt.query, nil)
+				var resp FeedResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+					t.Fatalf("unmarshal: %v", err)
+				}
+				if resp.Page != tt.wantPage || resp.Limit != tt.wantLimit {
+					t.Errorf("page/limit = %d/%d, want %d/%d", resp.Page, resp.Limit, tt.wantPage, tt.wantLimit)
+				}
+			})
+		}
+	})
+
+	t.Run("collection filter", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedFeedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/feed", h.GetArticlesFeed)
+		}, http.MethodGet, "/api/articles/feed?collection=c2", nil)
+		var resp FeedResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if resp.Total != 2 || feedIDs(resp.Articles) != "4,5" {
+			t.Errorf("total=%d ids=%s, want 2 and 4,5", resp.Total, feedIDs(resp.Articles))
+		}
+	})
+
+	t.Run("page past end clamps to empty", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedFeedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/feed", h.GetArticlesFeed)
+		}, http.MethodGet, "/api/articles/feed?page=99&limit=10", nil)
+		var resp FeedResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if resp.Total != 5 || resp.Page != 99 || len(resp.Articles) != 0 {
+			t.Errorf("got total=%d page=%d len=%d", resp.Total, resp.Page, len(resp.Articles))
+		}
+	})
+
+	t.Run("api error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/feed", h.GetArticlesFeed)
+		}, http.MethodGet, "/api/articles/feed", nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "Failed to fetch articles") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+}
+
+func TestMapToArticle(t *testing.T) {
+	created := "2025-01-01T00:00:00Z"
+	pub := "2025-02-01T00:00:00Z"
+
+	tests := []struct {
+		name            string
+		doc             OutlineDocument
+		collName        string
+		level           int
+		wantContent     string
+		wantExcerpt     string
+		wantPublishedAt string
+		wantDraft       bool
+		wantTags        []string
+	}{
+		{
+			name: "prefers text over content",
+			doc: OutlineDocument{
+				ID: "1", Title: "T", Text: "Hello text", Content: "Ignored",
+				CreatedAt: created, PublishedAt: &pub, Tags: []string{"go"},
+				CollectionID: "c1",
+			},
+			collName:        "Blog",
+			level:           2,
+			wantContent:     "Hello text",
+			wantExcerpt:     "Hello text",
+			wantPublishedAt: pub,
+			wantDraft:       false,
+			wantTags:        []string{"go"},
+		},
+		{
+			name: "falls back to content",
+			doc: OutlineDocument{
+				ID: "2", Title: "T", Text: "", Content: "From content",
+				CreatedAt: created, PublishedAt: &pub, CollectionID: "c1",
+			},
+			collName:        "Blog",
+			level:           0,
+			wantContent:     "From content",
+			wantExcerpt:     "From content",
+			wantPublishedAt: pub,
+			wantDraft:       false,
+		},
+		{
+			name: "publishedAt nil falls back to createdAt and marks draft",
+			doc: OutlineDocument{
+				ID: "3", Title: "T", Text: "x",
+				CreatedAt: created, PublishedAt: nil, CollectionID: "c1",
+			},
+			collName:        "Blog",
+			level:           0,
+			wantContent:     "x",
+			wantExcerpt:     "x",
+			wantPublishedAt: created,
+			wantDraft:       true,
+		},
+		{
+			name: "draft tag marks draft",
+			doc: OutlineDocument{
+				ID: "4", Title: "T", Text: "x",
+				CreatedAt: created, PublishedAt: &pub, Tags: []string{"wip"},
+				CollectionID: "c1",
+			},
+			collName:        "Blog",
+			level:           0,
+			wantContent:     "x",
+			wantExcerpt:     "x",
+			wantPublishedAt: pub,
+			wantDraft:       true,
+			wantTags:        []string{"wip"},
+		},
+	}
+
+	h := &ArticleHandler{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			art := h.mapToArticle(tt.doc, tt.collName, tt.level)
+			if art.ID != tt.doc.ID || art.Title != tt.doc.Title {
+				t.Errorf("ID/Title = %q/%q", art.ID, art.Title)
+			}
+			if art.Content != tt.wantContent {
+				t.Errorf("Content = %q, want %q", art.Content, tt.wantContent)
+			}
+			if art.Excerpt != tt.wantExcerpt {
+				t.Errorf("Excerpt = %q, want %q", art.Excerpt, tt.wantExcerpt)
+			}
+			if art.PublishedAt != tt.wantPublishedAt {
+				t.Errorf("PublishedAt = %q, want %q", art.PublishedAt, tt.wantPublishedAt)
+			}
+			if art.CreatedAt != created {
+				t.Errorf("CreatedAt = %q, want %q", art.CreatedAt, created)
+			}
+			if art.CollectionName != tt.collName || art.CollectionID != tt.doc.CollectionID {
+				t.Errorf("collection = %q/%q", art.CollectionName, art.CollectionID)
+			}
+			if art.Level != tt.level {
+				t.Errorf("Level = %d, want %d", art.Level, tt.level)
+			}
+			if art.ReadTime < 1 {
+				t.Errorf("ReadTime = %d, want >= 1", art.ReadTime)
+			}
+			if art.IsDraft != tt.wantDraft {
+				t.Errorf("IsDraft = %v, want %v", art.IsDraft, tt.wantDraft)
+			}
+			if strings.Join(art.Tags, ",") != strings.Join(tt.wantTags, ",") {
+				t.Errorf("Tags = %v, want %v", art.Tags, tt.wantTags)
+			}
+			if art.Children == nil || len(art.Children) != 0 {
+				t.Errorf("Children = %v, want empty non-nil", art.Children)
+			}
+		})
+	}
+}
+
+func TestFetchAllDocsSafe(t *testing.T) {
+	doc := OutlineDocument{ID: "d1", Title: "Doc"}
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("all_docs_raw", []OutlineDocument{doc})
+		got, err := h.fetchAllDocsSafe(0)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "d1" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+
+	t.Run("missing cache fetches api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(doc),
+		})
+		h := newHTTPTestHandler(t, mock)
+		got, err := h.fetchAllDocsSafe(0)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "d1" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/documents.list") != 1 {
+			t.Errorf("calls = %d, want 1", mock.count("/api/documents.list"))
+		}
+	})
+
+	t.Run("corrupted cache recomputes", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(doc),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("all_docs_raw", "corrupted")
+		got, err := h.fetchAllDocsSafe(0)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "d1" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/documents.list") != 1 {
+			t.Errorf("calls = %d, want 1", mock.count("/api/documents.list"))
+		}
+		cached, found := h.cache.Get("all_docs_raw")
+		if !found {
+			t.Fatal("expected cache to be repopulated")
+		}
+		if _, ok := cached.([]OutlineDocument); !ok {
+			t.Errorf("cached type = %T, want []OutlineDocument", cached)
+		}
+	})
+
+	t.Run("corrupted cache with api error returns error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("all_docs_raw", "corrupted")
+		if _, err := h.fetchAllDocsSafe(0); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("deep recursion bypasses retries", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(doc),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("all_docs_raw", "corrupted")
+		got, err := h.fetchAllDocsSafe(maxCacheCorruptionRetries + 5)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/documents.list") != 1 {
+			t.Errorf("calls = %d, want 1", mock.count("/api/documents.list"))
+		}
+	})
+}
+
+func TestFetchCollectionsMapSafe(t *testing.T) {
+	coll := OutlineCollection{ID: "c1", Name: "Blog"}
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("collections_map_raw", map[string]OutlineCollection{"c1": coll})
+		got, err := h.fetchCollectionsMapSafe(0)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got["c1"].Name != "Blog" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+
+	t.Run("missing cache fetches api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(coll),
+		})
+		h := newHTTPTestHandler(t, mock)
+		got, err := h.fetchCollectionsMapSafe(0)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got["c1"].Name != "Blog" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/collections.list") != 1 {
+			t.Errorf("calls = %d, want 1", mock.count("/api/collections.list"))
+		}
+	})
+
+	t.Run("corrupted cache recomputes", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(coll),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("collections_map_raw", "corrupted")
+		got, err := h.fetchCollectionsMapSafe(0)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got["c1"].Name != "Blog" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/collections.list") != 1 {
+			t.Errorf("calls = %d, want 1", mock.count("/api/collections.list"))
+		}
+		cached, found := h.cache.Get("collections_map_raw")
+		if !found {
+			t.Fatal("expected cache to be repopulated")
+		}
+		if _, ok := cached.(map[string]OutlineCollection); !ok {
+			t.Errorf("cached type = %T", cached)
+		}
+	})
+
+	t.Run("corrupted cache with api error returns error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("collections_map_raw", "corrupted")
+		if _, err := h.fetchCollectionsMapSafe(0); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+
+	t.Run("deep recursion bypasses retries", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(coll),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("collections_map_raw", "corrupted")
+		got, err := h.fetchCollectionsMapSafe(maxCacheCorruptionRetries + 5)
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/collections.list") != 1 {
+			t.Errorf("calls = %d, want 1", mock.count("/api/collections.list"))
+		}
+	})
+}
+
+func TestGetPublicArticlesCorruptedCache(t *testing.T) {
+	pub := "2025-01-01T00:00:00Z"
+
+	t.Run("recomputes on corrupted cache", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "d1", Title: "Doc", Text: "body",
+				PublishedAt: &pub, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("public_articles_processed", "corrupted")
+		got, err := h.getPublicArticles()
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(got) != 1 || got[0].ID != "d1" {
+			t.Errorf("got = %+v", got)
+		}
+		if mock.count("/api/documents.list") != 1 || mock.count("/api/collections.list") != 1 {
+			t.Errorf("calls collections=%d docs=%d, want 1/1",
+				mock.count("/api/collections.list"), mock.count("/api/documents.list"))
+		}
+		cached, found := h.cache.Get("public_articles_processed")
+		if !found {
+			t.Fatal("expected cache to be repopulated")
+		}
+		if articles, ok := cached.([]Article); !ok || len(articles) != 1 {
+			t.Errorf("cached = %T %v", cached, cached)
+		}
+	})
+
+	t.Run("api error returns error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		if _, err := h.getPublicArticles(); err == nil {
+			t.Fatal("expected error")
+		}
+	})
+}
+
+func TestGetPublicArticle(t *testing.T) {
+	seed := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{
+			{ID: "a", Title: "A"},
+			{ID: "b", Title: "B"},
+		})
+	}
+
+	t.Run("found", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seed)
+		got, ok := h.GetPublicArticle("b")
+		if !ok || got == nil {
+			t.Fatal("expected article b")
+		}
+		if got.ID != "b" || got.Title != "B" {
+			t.Errorf("got = %+v", got)
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seed)
+		got, ok := h.GetPublicArticle("missing")
+		if ok || got != nil {
+			t.Errorf("got = %+v, ok = %v", got, ok)
+		}
+	})
+
+	t.Run("error returns not found", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		got, ok := h.GetPublicArticle("a")
+		if ok || got != nil {
+			t.Errorf("got = %+v, ok = %v, want nil/false", got, ok)
+		}
+	})
+}

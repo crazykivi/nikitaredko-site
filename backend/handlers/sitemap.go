@@ -27,7 +27,7 @@ const sitemapTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {{range .URLs}}
   <url>
-    <loc>{{.Loc}}</loc>
+    <loc>{{xmlEscape .Loc}}</loc>
     <lastmod>{{.LastMod}}</lastmod>
     <changefreq>{{.ChangeFreq}}</changefreq>
     <priority>{{.Priority}}</priority>
@@ -133,7 +133,9 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 
 	data := SitemapData{URLs: urls}
 
-	tmpl, err := template.New("sitemap").Parse(sitemapTemplate)
+	tmpl, err := template.New("sitemap").Funcs(template.FuncMap{
+		"xmlEscape": xmlEscape,
+	}).Parse(sitemapTemplate)
 	if err != nil {
 		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to parse template"})
 		return

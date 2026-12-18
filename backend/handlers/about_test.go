@@ -1,8 +1,15 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 )
@@ -265,6 +272,364 @@ func TestGuessStageType(t *testing.T) {
 			stage := &CareerStage{Role: tt.role, Company: tt.company}
 			if got := guessStageType(stage); got != tt.want {
 				t.Errorf("guessStageType(%q, %q) = %q, want %q", tt.role, tt.company, got, tt.want)
+			}
+		})
+	}
+}
+
+func newAboutTestHandler(t *testing.T, mock *outlineMock, mutate ...func(*ArticleHandler)) *AboutHandler {
+	t.Helper()
+	ah := newHTTPTestHandler(t, mock, mutate...)
+	return NewAboutHandler(ah, ah.cache)
+}
+
+func TestLoadAbout(t *testing.T) {
+	t.Run("document id from env", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		doc := OutlineDocument{
+			ID: "about-1", Title: "Whatever", Text: fullMarkdownContent,
+			UpdatedAt: "2025-01-02T00:00:00Z",
+		}
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRouteExpectID(doc),
+		})
+		h := newAboutTestHandler(t, mock)
+
+		resp, err := h.loadAbout(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if resp.Intro != "Я разработчик из Бурмалды. Люблю Go и Vue." {
+			t.Errorf("Intro = %q", resp.Intro)
+		}
+		if len(resp.Facts) != 3 {
+			t.Errorf("Facts len = %d, want 3", len(resp.Facts))
+		}
+		if resp.LastUpdated != "2025-01-02T00:00:00Z" {
+			t.Errorf("LastUpdated = %q", resp.LastUpdated)
+		}
+		if mock.count("/api/documents.info") != 1 || mock.count("/api/documents.list") != 0 {
+			t.Errorf("calls info=%d list=%d",
+				mock.count("/api/documents.info"), mock.count("/api/documents.list"))
+		}
+		if _, found := h.cache.Get("about_page"); !found {
+			t.Error("expected about_page to be cached")
+		}
+	})
+
+	t.Run("title search finds About case insensitive", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(
+				OutlineDocument{ID: "1", Title: "Other", Text: "nope"},
+				OutlineDocument{ID: "2", Title: "about", Text: fullMarkdownContent, UpdatedAt: "u1"},
+			),
+		})
+		h := newAboutTestHandler(t, mock)
+
+		resp, err := h.loadAbout(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if !strings.Contains(resp.Intro, "Я разработчик") {
+			t.Errorf("Intro = %q", resp.Intro)
+		}
+		if resp.LastUpdated != "u1" {
+			t.Errorf("LastUpdated = %q, want u1", resp.LastUpdated)
+		}
+		if mock.count("/api/documents.list") != 1 {
+			t.Errorf("documents.list calls = %d, want 1", mock.count("/api/documents.list"))
+		}
+	})
+
+	t.Run("title search finds russian title and content fallback", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "a", Title: "обо мне", Text: "", Content: fullMarkdownContent,
+				UpdatedAt: "2025-03-04T00:00:00Z",
+			}),
+		})
+		h := newAboutTestHandler(t, mock)
+
+		resp, err := h.loadAbout(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if !strings.Contains(resp.Intro, "Я разработчик") {
+			t.Errorf("Intro = %q", resp.Intro)
+		}
+		if resp.LastUpdated != "2025-03-04T00:00:00Z" {
+			t.Errorf("LastUpdated = %q", resp.LastUpdated)
+		}
+	})
+
+	t.Run("not found when no matching document", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(OutlineDocument{ID: "1", Title: "Other", Text: "x"}),
+		})
+		h := newAboutTestHandler(t, mock)
+		if _, err := h.loadAbout(context.Background()); !errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want errAboutNotFound", err)
+		}
+	})
+
+	t.Run("not found when document content empty", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "empty-doc")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", Title: "About"}),
+		})
+		h := newAboutTestHandler(t, mock)
+		if _, err := h.loadAbout(context.Background()); !errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want errAboutNotFound", err)
+		}
+	})
+
+	t.Run("invalid document json yields not found", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": rawRoute(`{"ok":true,"data":"not-json"}`),
+		})
+		h := newAboutTestHandler(t, mock)
+		if _, err := h.loadAbout(context.Background()); !errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want errAboutNotFound", err)
+		}
+	})
+
+	t.Run("error fetching document by id", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newAboutTestHandler(t, mock)
+		_, err := h.loadAbout(context.Background())
+		if err == nil || err.Error() != "failed to fetch about document" {
+			t.Fatalf("err = %v, want failed to fetch about document", err)
+		}
+	})
+
+	t.Run("error fetching documents list", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newAboutTestHandler(t, mock)
+		_, err := h.loadAbout(context.Background())
+		if err == nil || err.Error() != "failed to fetch documents" {
+			t.Fatalf("err = %v, want failed to fetch documents", err)
+		}
+	})
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newAboutTestHandler(t, mock)
+		seeded := AboutResponse{
+			Intro:       "cached",
+			Facts:       []AboutFact{},
+			Career:      []CareerStage{},
+			Stack:       []StackGroup{},
+			LastUpdated: "x",
+		}
+		h.cache.Set("about_page", seeded)
+
+		resp, err := h.loadAbout(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if diff := cmp.Diff(seeded, resp, cmpopts.EquateEmpty()); diff != "" {
+			t.Errorf("response mismatch (-want +got):\n%s", diff)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+
+	t.Run("corrupted cache is recomputed", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "a", Title: "About", Text: fullMarkdownContent,
+			}),
+		})
+		h := newAboutTestHandler(t, mock)
+		h.cache.Set("about_page", 123)
+
+		resp, err := h.loadAbout(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if !strings.Contains(resp.Intro, "Я разработчик") {
+			t.Errorf("Intro = %q", resp.Intro)
+		}
+		if mock.count("/api/documents.list") != 1 {
+			t.Errorf("documents.list calls = %d, want 1", mock.count("/api/documents.list"))
+		}
+	})
+}
+
+func TestGetAbout(t *testing.T) {
+	doGet := func(t *testing.T, h *AboutHandler) *httptest.ResponseRecorder {
+		t.Helper()
+		return performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/about", h.GetAbout)
+		}, http.MethodGet, "/api/about", nil)
+	}
+
+	t.Run("success", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "about-1", Text: fullMarkdownContent, UpdatedAt: "u",
+			}),
+		})
+		h := newAboutTestHandler(t, mock)
+		w := doGet(t, h)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		var resp AboutResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if !strings.Contains(resp.Intro, "Я разработчик") || resp.LastUpdated != "u" {
+			t.Errorf("resp = %+v", resp)
+		}
+	})
+
+	t.Run("not found returns 404", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "empty-doc")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc"}),
+		})
+		h := newAboutTestHandler(t, mock)
+		w := doGet(t, h)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "About page not found in Outline") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("api error returns 500", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newAboutTestHandler(t, mock)
+		w := doGet(t, h)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "failed to fetch about document") {
+			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+}
+
+func TestAboutServePage(t *testing.T) {
+	doServe := func(t *testing.T, h *AboutHandler) *httptest.ResponseRecorder {
+		t.Helper()
+		return performRequest(t, func(r *gin.Engine) {
+			r.GET("/about", h.ServePage)
+		}, http.MethodGet, "/about", nil)
+	}
+
+	t.Run("success renders static content", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "about-1", Text: fullMarkdownContent, UpdatedAt: "2025-01-01T00:00:00Z",
+			}),
+		})
+		ah := newHTTPTestHandler(t, mock)
+		ah.indexHTML = []byte(testIndexWithAppMarker)
+		h := NewAboutHandler(ah, ah.cache)
+
+		w := doServe(t, h)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		body := w.Body.String()
+		for _, substr := range []string{
+			`<title>Обо мне | Nikita Redko</title>`,
+			`<main class="about-static">`,
+			`<div id="app"><main class="about-static">`,
+			`Привет, я Никита`,
+		} {
+			if !strings.Contains(body, substr) {
+				t.Errorf("body should contain %q\n\nbody=%s", substr, body)
+			}
+		}
+	})
+
+	t.Run("error falls back to frontend", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		ah := newHTTPTestHandler(t, mock)
+		ah.indexHTML = []byte(testIndexWithAppMarker)
+		h := NewAboutHandler(ah, ah.cache)
+
+		w := doServe(t, h)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, `<title>Обо мне | Nikita Redko</title>`) {
+			t.Errorf("expected SEO title for /about, body=%s", body)
+		}
+		if strings.Contains(body, "about-static") {
+			t.Errorf("fallback should not contain rendered about content: %s", body)
+		}
+		if !strings.Contains(body, `<div id="app"></div>`) {
+			t.Errorf("fallback should keep empty app mount, body=%s", body)
+		}
+	})
+}
+
+func TestExtractFact(t *testing.T) {
+	tests := []struct {
+		name string
+		md   string
+		want AboutFact
+	}{
+		{
+			name: "bold value with em dash label",
+			md:   "- **5+ лет** — опыт",
+			want: AboutFact{Value: "5+ лет", Label: "опыт"},
+		},
+		{
+			name: "plain text becomes label",
+			md:   "- просто текст",
+			want: AboutFact{Value: "", Label: "просто текст"},
+		},
+		{
+			name: "numeric value",
+			md:   "- **12** — проектов",
+			want: AboutFact{Value: "12", Label: "проектов"},
+		},
+		{
+			name: "value without label",
+			md:   "- **something**",
+			want: AboutFact{Value: "something", Label: ""},
+		},
+		{
+			name: "second emphasis goes to label",
+			md:   "- **A** and **B**",
+			want: AboutFact{Value: "A", Label: "and B"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, src := parseMarkdownListParagraph(t, tt.md)
+			got := extractFact(p, src)
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("extractFact() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
