@@ -169,6 +169,9 @@ func isHTTPURL(raw string) bool {
 	return strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "http://")
 }
 
+// Количество статей на странице списка — должно совпадать с limit во фронте.
+const articlesListPageSize = 10
+
 // ServeArticlesPage отдаёт список статей в HTML для краулеров и AI-агентов.
 func (h *ArticleHandler) ServeArticlesPage(c *gin.Context) {
 	articles, err := h.getPublicArticles()
@@ -186,11 +189,59 @@ func (h *ArticleHandler) ServeArticlesPage(c *gin.Context) {
 		filtered = append(filtered, article)
 	}
 
-	h.serveStaticPage(c, renderArticlesListStaticHTML(filtered, collectionID != ""))
+	total := len(filtered)
+	page := 1
+	if parsed, err := strconv.Atoi(c.Query("page")); err == nil && parsed > 1 {
+		page = parsed
+	}
+	totalPages := (total + articlesListPageSize - 1) / articlesListPageSize
+	if totalPages > 0 && page > totalPages {
+		page = totalPages
+	}
+
+	start := (page - 1) * articlesListPageSize
+	if start > total {
+		start = total
+	}
+	end := start + articlesListPageSize
+	if end > total {
+		end = total
+	}
+
+	h.serveStaticPage(c, renderArticlesListStaticHTML(filtered[start:end], total, page, articlesListPageSize, collectionID))
 }
 
-func renderArticlesListStaticHTML(articles []Article, filtered bool) string {
+func renderArticlesListStaticHTML(articles []Article, total, page, pageSize int, collectionID string) string {
 	esc := html.EscapeString
+	filtered := collectionID != ""
+	if pageSize < 1 {
+		pageSize = articlesListPageSize
+	}
+	if page < 1 {
+		page = 1
+	}
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+		if page > totalPages {
+			page = totalPages
+		}
+	}
+
+	pageURL := func(p int) string {
+		query := url.Values{}
+		if collectionID != "" {
+			query.Set("collection", collectionID)
+		}
+		if p > 1 {
+			query.Set("page", strconv.Itoa(p))
+		}
+		if len(query) == 0 {
+			return "/articles"
+		}
+		return "/articles?" + query.Encode()
+	}
+
 	var b strings.Builder
 
 	b.WriteString(`<main class="articles-static">`)
@@ -200,7 +251,7 @@ func renderArticlesListStaticHTML(articles []Article, filtered bool) string {
 		b.WriteString(`<h1>Все статьи</h1>`)
 	}
 
-	if len(articles) == 0 {
+	if total == 0 {
 		if filtered {
 			b.WriteString(`<p>В этой категории пока нет статей</p>`)
 		} else {
@@ -211,8 +262,15 @@ func renderArticlesListStaticHTML(articles []Article, filtered bool) string {
 	}
 
 	b.WriteString(`<p>Всего: `)
-	b.WriteString(strconv.Itoa(len(articles)))
+	b.WriteString(strconv.Itoa(total))
 	b.WriteString(`</p>`)
+	if totalPages > 1 {
+		b.WriteString(`<p>Страница `)
+		b.WriteString(strconv.Itoa(page))
+		b.WriteString(` из `)
+		b.WriteString(strconv.Itoa(totalPages))
+		b.WriteString(`</p>`)
+	}
 	b.WriteString(`<ul class="articles-static-list">`)
 
 	for _, article := range articles {
@@ -266,7 +324,36 @@ func renderArticlesListStaticHTML(articles []Article, filtered bool) string {
 		b.WriteString(`</article></li>`)
 	}
 
-	b.WriteString(`</ul></main>`)
+	b.WriteString(`</ul>`)
+
+	if totalPages > 1 {
+		b.WriteString(`<nav class="articles-static-pagination" aria-label="Страницы">`)
+		if page > 1 {
+			b.WriteString(`<a rel="prev" href="` + esc(pageURL(page-1)) + `">Назад</a>`)
+		}
+		lastWasGap := false
+		for i := 1; i <= totalPages; i++ {
+			if i != 1 && i != totalPages && (i < page-2 || i > page+2) {
+				if !lastWasGap {
+					b.WriteString(`<span>…</span>`)
+					lastWasGap = true
+				}
+				continue
+			}
+			lastWasGap = false
+			if i == page {
+				b.WriteString(`<span aria-current="page">` + strconv.Itoa(i) + `</span>`)
+			} else {
+				b.WriteString(`<a href="` + esc(pageURL(i)) + `">` + strconv.Itoa(i) + `</a>`)
+			}
+		}
+		if page < totalPages {
+			b.WriteString(`<a rel="next" href="` + esc(pageURL(page+1)) + `">Вперед</a>`)
+		}
+		b.WriteString(`</nav>`)
+	}
+
+	b.WriteString(`</main>`)
 	return b.String()
 }
 

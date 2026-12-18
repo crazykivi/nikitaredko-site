@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -429,7 +430,7 @@ func TestRenderArticlesListStaticHTML(t *testing.T) {
 		},
 	}
 
-	result := renderArticlesListStaticHTML(articles, false)
+	result := renderArticlesListStaticHTML(articles, len(articles), 1, articlesListPageSize, "")
 
 	mustContain := []string{
 		`<main class="articles-static">`,
@@ -452,18 +453,58 @@ func TestRenderArticlesListStaticHTML(t *testing.T) {
 		t.Errorf("raw html should be escaped\n\ngot: %s", result)
 	}
 
+	if strings.Contains(result, "articles-static-pagination") {
+		t.Errorf("single page list should not contain pagination\n\ngot: %s", result)
+	}
+
 	t.Run("empty list", func(t *testing.T) {
-		empty := renderArticlesListStaticHTML(nil, false)
+		empty := renderArticlesListStaticHTML(nil, 0, 1, articlesListPageSize, "")
 		if !strings.Contains(empty, "<p>Пока нет статей</p>") {
 			t.Errorf("expected empty message, got: %s", empty)
 		}
 	})
 
 	t.Run("empty filtered list", func(t *testing.T) {
-		empty := renderArticlesListStaticHTML(nil, true)
+		empty := renderArticlesListStaticHTML(nil, 0, 1, articlesListPageSize, "c1")
 		if !strings.Contains(empty, "<h1>Статьи в категории</h1>") ||
 			!strings.Contains(empty, "<p>В этой категории пока нет статей</p>") {
 			t.Errorf("expected filtered empty message, got: %s", empty)
+		}
+	})
+
+	t.Run("pagination links", func(t *testing.T) {
+		pageArticles := []Article{{ID: "p2-item", Title: "Статья 11"}}
+		paginated := renderArticlesListStaticHTML(pageArticles, 25, 2, articlesListPageSize, "")
+
+		for _, substr := range []string{
+			`<p>Всего: 25</p>`,
+			`<p>Страница 2 из 3</p>`,
+			`<a rel="prev" href="/articles">Назад</a>`,
+			`<span aria-current="page">2</span>`,
+			`<a href="/articles?page=3">3</a>`,
+			`<a rel="next" href="/articles?page=3">Вперед</a>`,
+			`<a href="/articles/p2-item">Статья 11</a>`,
+		} {
+			if !strings.Contains(paginated, substr) {
+				t.Errorf("result should contain %q\n\ngot: %s", substr, paginated)
+			}
+		}
+	})
+
+	t.Run("pagination keeps collection", func(t *testing.T) {
+		paginated := renderArticlesListStaticHTML([]Article{{ID: "x", Title: "X"}}, 30, 1, articlesListPageSize, "c1")
+
+		for _, substr := range []string{
+			`<p>Страница 1 из 3</p>`,
+			`<a href="/articles?collection=c1&amp;page=2">2</a>`,
+			`<a rel="next" href="/articles?collection=c1&amp;page=2">Вперед</a>`,
+		} {
+			if !strings.Contains(paginated, substr) {
+				t.Errorf("result should contain %q\n\ngot: %s", substr, paginated)
+			}
+		}
+		if strings.Contains(paginated, "rel=\"prev\"") {
+			t.Errorf("first page should not contain prev link\n\ngot: %s", paginated)
 		}
 	})
 }
@@ -508,6 +549,106 @@ func TestServeArticlesPage(t *testing.T) {
 	}
 	if strings.Contains(result, `/articles/bb`) {
 		t.Errorf("other collection article should be filtered out\n\ngot: %s", result)
+	}
+}
+
+func TestServeArticlesPagePagination(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	t.Setenv("CACHE_TTL_MINUTES", "30")
+
+	template := `<html><head>
+<title>nikitaredko</title>
+<meta name="description" content="Default" />
+</head><body><div id="app"></div></body></html>`
+
+	articles := make([]Article, 0, 25)
+	for i := 1; i <= 25; i++ {
+		articles = append(articles, Article{
+			ID:    fmt.Sprintf("a%02d", i),
+			Title: fmt.Sprintf("Статья %d", i),
+		})
+	}
+
+	tests := []struct {
+		name           string
+		url            string
+		mustContain    []string
+		mustNotContain []string
+	}{
+		{
+			name: "first page",
+			url:  "/articles",
+			mustContain: []string{
+				`<p>Всего: 25</p>`,
+				`<p>Страница 1 из 3</p>`,
+				`<a href="/articles/a01">Статья 1</a>`,
+				`<a rel="next" href="/articles?page=2">Вперед</a>`,
+			},
+			mustNotContain: []string{
+				`/articles/a11"`,
+				`rel="prev"`,
+			},
+		},
+		{
+			name: "second page",
+			url:  "/articles?page=2",
+			mustContain: []string{
+				`<p>Страница 2 из 3</p>`,
+				`<a rel="prev" href="/articles">Назад</a>`,
+				`<a href="/articles/a11">Статья 11</a>`,
+				`<a href="/articles/a20">Статья 20</a>`,
+				`<a rel="next" href="/articles?page=3">Вперед</a>`,
+			},
+			mustNotContain: []string{
+				`/articles/a01"`,
+				`/articles/a21"`,
+			},
+		},
+		{
+			name: "out of range page clamped to last",
+			url:  "/articles?page=99",
+			mustContain: []string{
+				`<p>Страница 3 из 3</p>`,
+				`<a rel="prev" href="/articles?page=2">Назад</a>`,
+				`<a href="/articles/a25">Статья 25</a>`,
+			},
+			mustNotContain: []string{
+				`/articles/a20"`,
+				`rel="next"`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := &ArticleHandler{
+				cache:     cache.New(),
+				indexHTML: []byte(template),
+			}
+			h.cache.Set("public_articles_processed", articles)
+
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest("GET", tt.url, nil)
+			c.Request.Host = "nikitaredko.ru"
+
+			h.ServeArticlesPage(c)
+
+			result := w.Body.String()
+			if w.Code != 200 {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			for _, substr := range tt.mustContain {
+				if !strings.Contains(result, substr) {
+					t.Errorf("result should contain %q\n\ngot: %s", substr, result)
+				}
+			}
+			for _, substr := range tt.mustNotContain {
+				if strings.Contains(result, substr) {
+					t.Errorf("result should NOT contain %q\n\ngot: %s", substr, result)
+				}
+			}
+		})
 	}
 }
 

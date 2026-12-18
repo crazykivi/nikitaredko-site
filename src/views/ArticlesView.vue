@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'ArticlesView' })
 import { ref, computed, inject, onMounted, onUnmounted, onActivated, watch, type ComputedRef } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { getArticlesFeed } from '../services/api'
 import type { Article, CollectionWithArticles } from '../services/api'
 import ArticleCard from '../components/ArticleCard.vue'
@@ -9,9 +9,14 @@ import ArticlesListSkeleton from '../components/ArticlesListSkeleton.vue'
 import Spinner from '../components/Spinner.vue'
 
 const route = useRoute()
+const router = useRouter()
+const parsePageQuery = (raw: unknown): number => {
+  const value = typeof raw === 'string' ? Number.parseInt(raw, 10) : NaN
+  return Number.isFinite(value) && value > 0 ? value : 1
+}
 const articles = ref<Article[]>([])
 const total = ref(0)
-const currentPage = ref(1)
+const currentPage = ref(parsePageQuery(route.query.page))
 const limit = 10
 const loading = ref(false)
 const error = ref<string | null>(null)
@@ -45,6 +50,14 @@ const accentOf = (collectionId: string): string => {
   return FALLBACK_ACCENTS[hash % FALLBACK_ACCENTS.length]
 }
 
+const buildQuery = (page: number): Record<string, string> => {
+  const query: Record<string, string> = {}
+  const collection = route.query.collection
+  if (typeof collection === 'string' && collection) query.collection = collection
+  if (page > 1) query.page = String(page)
+  return query
+}
+
 const fetchArticles = async (page: number, append: boolean = false) => {
   if (loading.value) return
   loading.value = true
@@ -53,7 +66,15 @@ const fetchArticles = async (page: number, append: boolean = false) => {
   const collectionParam = route.query.collection as string | undefined
 
   try {
-    const res = await getArticlesFeed(page, limit, collectionParam)
+    let targetPage = page
+    let res = await getArticlesFeed(targetPage, limit, collectionParam)
+    const maxPage = Math.max(1, Math.ceil(res.total / limit))
+    if (!append && targetPage > maxPage) {
+      targetPage = maxPage
+      res = await getArticlesFeed(targetPage, limit, collectionParam)
+      currentPage.value = targetPage
+      router.replace({ path: '/articles', query: buildQuery(targetPage) })
+    }
     total.value = res.total
 
     if (append) {
@@ -77,8 +98,10 @@ const loadMore = () => {
 }
 
 const goToPage = (page: number) => {
+  if (page < 1 || page > totalPages.value || page === currentPage.value) return
   currentPage.value = page
   window.scrollTo({ top: 0, behavior: 'smooth' })
+  router.push({ path: '/articles', query: buildQuery(page) })
   fetchArticles(page, false)
 }
 
@@ -110,10 +133,17 @@ const collectionName = computed(() => {
   return route.query.collection ? 'Статьи в категории' : 'Все статьи'
 })
 watch(() => route.query.collection, () => {
-  currentPage.value = 1
+  currentPage.value = parsePageQuery(route.query.page)
   articles.value = []
   window.scrollTo({ top: 0, behavior: 'auto' })
-  fetchArticles(1, false)
+  fetchArticles(currentPage.value, false)
+})
+watch(() => route.query.page, (newPage) => {
+  const page = parsePageQuery(newPage)
+  if (page === currentPage.value) return
+  currentPage.value = page
+  window.scrollTo({ top: 0, behavior: 'auto' })
+  fetchArticles(page, false)
 })
 watch([sentinel, isMobile], ([newSentinel, mobile]) => {
   if (observer) observer.disconnect()
@@ -126,7 +156,7 @@ watch([sentinel, isMobile], ([newSentinel, mobile]) => {
 }, { immediate: true })
 
 onMounted(async () => {
-  await fetchArticles(1, false)
+  await fetchArticles(currentPage.value, false)
 })
 onActivated(() => {
   const saved = sessionStorage.getItem('scroll_articles')

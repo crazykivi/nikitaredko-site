@@ -16,6 +16,82 @@
   <meta name="theme-color" content="#09090b" />
   <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="preload" as="image" href="/dirt.svg" type="image/svg+xml" />
+  <style>
+</style>    .articles-static,
+    .article-static,
+    .about-static,
+    .uses-static {
+      max-width: 48rem;
+      margin: 0 auto;
+      padding: 2rem 1rem;
+      line-height: 1.6;
+    }
+    .articles-static h1,
+    .article-static h1,
+    .about-static h1,
+    .uses-static h1 {
+      font-size: 2rem;
+      line-height: 1.2;
+      margin: 0 0 1rem;
+    }
+    .articles-static a,
+    .article-static a,
+    .about-static a,
+    .uses-static a {
+      color: inherit;
+      text-decoration: underline;
+    }
+    .article-meta {
+      font-size: 0.875rem;
+      opacity: 0.65;
+      margin: 0.25rem 0;
+    }
+    .article-tags {
+      list-style: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0;
+      margin: 0.5rem 0 0;
+      font-size: 0.75rem;
+      opacity: 0.7;
+    }
+    .articles-static-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .articles-static-list > li {
+      padding: 1rem 0;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+    }
+    .articles-static-list h2 {
+      font-size: 1.25rem;
+      line-height: 1.3;
+      margin: 0 0 0.5rem;
+    }
+    .article-static .article-body {
+      overflow-wrap: break-word;
+    }
+    .articles-static-pagination {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 2rem;
+    }
+    .articles-static-pagination a,
+    .articles-static-pagination span {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid rgba(128, 128, 128, 0.3);
+      border-radius: 0.5rem;
+      text-decoration: none;
+    }
+    .articles-static-pagination [aria-current="page"] {
+      font-weight: 600;
+      border-color: currentColor;
+    }
+  </style>
 </head>
 <body>
   <div id="app"></div>
