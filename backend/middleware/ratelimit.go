@@ -50,14 +50,18 @@ func (rl *IPRateLimiter) cleanup() {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 	for range ticker.C {
-		rl.mu.Lock()
-		cutoff := time.Now().Add(-10 * time.Minute)
-		for ip, v := range rl.limiters {
-			if v.lastSeen.Before(cutoff) {
-				delete(rl.limiters, ip)
-			}
+		rl.cleanupOnce()
+	}
+}
+
+func (rl *IPRateLimiter) cleanupOnce() {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+	cutoff := time.Now().Add(-10 * time.Minute)
+	for ip, v := range rl.limiters {
+		if v.lastSeen.Before(cutoff) {
+			delete(rl.limiters, ip)
 		}
-		rl.mu.Unlock()
 	}
 }
 

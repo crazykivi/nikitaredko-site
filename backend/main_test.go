@@ -1,10 +1,13 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestStaticFilePathAllowsNormalFiles(t *testing.T) {
@@ -46,4 +49,68 @@ func TestStaticFilePathNeverEscapesBase(t *testing.T) {
 			t.Errorf("staticFilePath(%q) = %q escapes base %q", p, got, absBase)
 		}
 	}
+}
+
+func TestLoadConfig(t *testing.T) {
+	oldWriter := gin.DefaultWriter
+	oldDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	t.Cleanup(func() {
+		gin.SetMode(gin.TestMode)
+		gin.DefaultWriter = oldWriter
+		_ = os.Chdir(oldDir)
+	})
+
+	t.Run("GIN_MODE release", func(t *testing.T) {
+		t.Setenv("GIN_MODE", "release")
+		t.Setenv("PRODUCTION", "")
+		gin.SetMode(gin.TestMode)
+		gin.DefaultWriter = oldWriter
+
+		loadConfig()
+
+		if gin.Mode() != gin.ReleaseMode {
+			t.Errorf("mode = %q, want release", gin.Mode())
+		}
+		if gin.DefaultWriter != io.Discard {
+			t.Errorf("DefaultWriter = %v, want io.Discard", gin.DefaultWriter)
+		}
+	})
+
+	t.Run("PRODUCTION true", func(t *testing.T) {
+		t.Setenv("GIN_MODE", "")
+		t.Setenv("PRODUCTION", "true")
+		gin.SetMode(gin.TestMode)
+		gin.DefaultWriter = oldWriter
+
+		loadConfig()
+
+		if gin.Mode() != gin.ReleaseMode {
+			t.Errorf("mode = %q, want release", gin.Mode())
+		}
+		if gin.DefaultWriter != io.Discard {
+			t.Errorf("DefaultWriter = %v, want io.Discard", gin.DefaultWriter)
+		}
+	})
+
+	t.Run("non production keeps mode", func(t *testing.T) {
+		t.Setenv("GIN_MODE", "")
+		t.Setenv("PRODUCTION", "")
+		if err := os.Chdir(t.TempDir()); err != nil {
+			t.Fatalf("chdir: %v", err)
+		}
+		gin.SetMode(gin.TestMode)
+		gin.DefaultWriter = oldWriter
+
+		loadConfig()
+		if err := os.Chdir(oldDir); err != nil {
+			t.Fatalf("restore cwd: %v", err)
+		}
+
+		if gin.Mode() != gin.TestMode {
+			t.Errorf("mode = %q, want test", gin.Mode())
+		}
+	})
 }

@@ -1,7 +1,14 @@
 package handlers
 
 import (
+	"encoding/xml"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 func TestParseDateForSitemap_Valid(t *testing.T) {
@@ -17,4 +24,219 @@ func TestParseDateForSitemap_Invalid(t *testing.T) {
 	if len(got) != 10 || got[4] != '-' || got[7] != '-' {
 		t.Errorf("fallback date format invalid: %q", got)
 	}
+}
+
+type sitemapXML struct {
+	XMLName xml.Name `xml:"urlset"`
+	URLs    []struct {
+		Loc        string `xml:"loc"`
+		LastMod    string `xml:"lastmod"`
+		ChangeFreq string `xml:"changefreq"`
+		Priority   string `xml:"priority"`
+	} `xml:"url"`
+}
+
+func doSitemapRequest(t *testing.T, h *ArticleHandler, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	return performRequest(t, func(r *gin.Engine) {
+		r.GET("/sitemap.xml", h.GetSitemap)
+	}, http.MethodGet, "/sitemap.xml", headers)
+}
+
+func TestGetSitemap(t *testing.T) {
+	today := time.Now().UTC().Format("2006-01-02")
+	pub1 := "2025-06-15T14:00:00Z"
+	pub2 := "2025-05-01T00:00:00Z"
+
+	t.Run("valid sitemap with base urls and articles", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c1", Name: "Blog"},
+				OutlineCollection{ID: "c2", Name: "Secret"},
+			),
+			"/api/documents.list": docsRoute(
+				OutlineDocument{ID: "new", Title: "New", CreatedAt: pub1, PublishedAt: &pub1, CollectionID: "c1"},
+				OutlineDocument{ID: "old", Title: "Old", CreatedAt: pub2, PublishedAt: &pub2, CollectionID: "c1"},
+				OutlineDocument{ID: "draft", Title: "Draft", CreatedAt: pub1, PublishedAt: nil, CollectionID: "c1"},
+				OutlineDocument{ID: "secret", Title: "Secret", CreatedAt: pub1, PublishedAt: &pub1, CollectionID: "c2"},
+			),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.allowAllCollections = false
+			h.allowedCollectionsMap = map[string]struct{}{"blog": {}}
+		})
+
+		w := doSitemapRequest(t, h, map[string]string{"X-Forwarded-Proto": "https"})
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "application/xml; charset=utf-8" {
+			t.Errorf("Content-Type = %q", ct)
+		}
+
+		var sm sitemapXML
+		if err := xml.Unmarshal(w.Body.Bytes(), &sm); err != nil {
+			t.Fatalf("invalid xml: %v\nbody=%s", err, w.Body.String())
+		}
+		if len(sm.URLs) != 6 {
+			t.Fatalf("urls len = %d, want 6", len(sm.URLs))
+		}
+
+		type wantURLEntry struct {
+			loc        string
+			lastMod    string
+			changefreq string
+			priority   string
+		}
+		expected := []wantURLEntry{
+			{"https://example.com/", today, "daily", "1.0"},
+			{"https://example.com/articles", today, "daily", "0.9"},
+			{"https://example.com/about", today, "monthly", "0.7"},
+			{"https://example.com/uses", today, "monthly", "0.6"},
+			{"https://example.com/articles/new", "2025-06-15", "weekly", "0.8"},
+			{"https://example.com/articles/old", "2025-05-01", "weekly", "0.8"},
+		}
+		for i, want := range expected {
+			got := sm.URLs[i]
+			if got.Loc != want.loc || got.LastMod != want.lastMod ||
+				got.ChangeFreq != want.changefreq || got.Priority != want.priority {
+				t.Errorf("url[%d] = %+v, want %+v", i, got, want)
+			}
+		}
+	})
+
+	t.Run("invalid date falls back to today", func(t *testing.T) {
+		now := "2025-01-01T00:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "bad-date", Title: "Bad", CreatedAt: "garbage",
+				PublishedAt: &now, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var sm sitemapXML
+		if err := xml.Unmarshal(w.Body.Bytes(), &sm); err != nil {
+			t.Fatalf("invalid xml: %v", err)
+		}
+		if len(sm.URLs) != 5 {
+			t.Fatalf("urls len = %d, want 5", len(sm.URLs))
+		}
+		if sm.URLs[4].LastMod != today {
+			t.Errorf("lastmod = %q, want today %q", sm.URLs[4].LastMod, today)
+		}
+	})
+
+	t.Run("default scheme is http", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list":   docsRoute(),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var sm sitemapXML
+		if err := xml.Unmarshal(w.Body.Bytes(), &sm); err != nil {
+			t.Fatalf("invalid xml: %v", err)
+		}
+		if len(sm.URLs) != 4 {
+			t.Fatalf("urls len = %d, want 4", len(sm.URLs))
+		}
+		if sm.URLs[0].Loc != "http://example.com/" {
+			t.Errorf("loc = %q, want http://example.com/", sm.URLs[0].Loc)
+		}
+	})
+
+	t.Run("cache hit skips api", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("sitemap_feed", "<urlset>cached</urlset>")
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if w.Body.String() != "<urlset>cached</urlset>" {
+			t.Errorf("body = %q", w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); ct != "application/xml; charset=utf-8" {
+			t.Errorf("Content-Type = %q", ct)
+		}
+		if mock.total() != 0 {
+			t.Errorf("upstream calls = %d, want 0", mock.total())
+		}
+	})
+
+	t.Run("corrupted cache is recomputed", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list":   docsRoute(),
+		})
+		h := newHTTPTestHandler(t, mock)
+		h.cache.Set("sitemap_feed", 123)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var sm sitemapXML
+		if err := xml.Unmarshal(w.Body.Bytes(), &sm); err != nil {
+			t.Fatalf("invalid xml: %v", err)
+		}
+		if len(sm.URLs) != 4 {
+			t.Errorf("urls len = %d, want 4", len(sm.URLs))
+		}
+	})
+
+	t.Run("collections api error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+	})
+
+	t.Run("documents api error returns 500", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list":   errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want 500", w.Code)
+		}
+	})
+
+	t.Run("escapes loc", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "a&b", Title: "Doc", CreatedAt: pub1,
+				PublishedAt: &pub1, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "http://example.com/articles/a&amp;b") {
+			t.Errorf("loc not escaped, body=%s", w.Body.String())
+		}
+		var sm sitemapXML
+		if err := xml.Unmarshal(w.Body.Bytes(), &sm); err != nil {
+			t.Fatalf("invalid xml: %v", err)
+		}
+		if len(sm.URLs) != 5 || sm.URLs[4].Loc != "http://example.com/articles/a&b" {
+			t.Errorf("urls = %+v", sm.URLs)
+		}
+	})
 }

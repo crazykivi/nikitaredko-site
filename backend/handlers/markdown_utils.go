@@ -7,7 +7,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 )
 
-func renderNodeText(n ast.Node, source []byte) string {
+func renderNodeTextRaw(n ast.Node, source []byte) string {
 	var buf bytes.Buffer
 	ast.Walk(n, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -24,7 +24,11 @@ func renderNodeText(n ast.Node, source []byte) string {
 		}
 		return ast.WalkContinue, nil
 	})
-	return strings.TrimSpace(buf.String())
+	return buf.String()
+}
+
+func renderNodeText(n ast.Node, source []byte) string {
+	return strings.TrimSpace(renderNodeTextRaw(n, source))
 }
 
 func renderNodeTextSkipAutoLinks(n ast.Node, source []byte) string {
@@ -46,7 +50,7 @@ func renderNodeTextSkipAutoLinks(n ast.Node, source []byte) string {
 		}
 		return ast.WalkContinue, nil
 	})
-	return strings.TrimSpace(buf.String())
+	return strings.Join(strings.Fields(buf.String()), " ")
 }
 
 func findFirstURL(n ast.Node, source []byte) string {

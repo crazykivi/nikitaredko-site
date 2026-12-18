@@ -407,7 +407,7 @@ func extractStackItem(n ast.Node, source []byte) StackItem {
 		{" — ", 3},
 		{" - ", 3},
 		{" : ", 3},
-		{"—", 1},
+		{"—", len("—")},
 	}
 
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
@@ -424,7 +424,7 @@ func extractStackItem(n ast.Node, source []byte) StackItem {
 				continue
 			}
 
-			txt := renderNodeText(c, source)
+			txt := renderNodeTextRaw(c, source)
 			sepFound := false
 			for _, sep := range separators {
 				if idx := strings.Index(txt, sep.str); idx > 0 {
@@ -441,7 +441,7 @@ func extractStackItem(n ast.Node, source []byte) StackItem {
 			}
 			continue
 		}
-		descBuilder.WriteString(renderNodeText(c, source))
+		descBuilder.WriteString(renderNodeTextRaw(c, source))
 	}
 
 	if !foundName {
@@ -469,7 +469,7 @@ func extractFact(n ast.Node, source []byte) AboutFact {
 				continue
 			}
 		}
-		descBuilder.WriteString(renderNodeText(c, source))
+		descBuilder.WriteString(renderNodeTextRaw(c, source))
 	}
 
 	desc := descBuilder.String()
