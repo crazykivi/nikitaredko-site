@@ -170,6 +170,30 @@ func TestWebhookHandler_FlushesCache(t *testing.T) {
 	}
 }
 
+func TestWebhookHandler_KeepsAttachments(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+	c.Set("articles_list", []string{"a", "b"})
+	c.Set("attachment_abc", "binary-data")
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-1","name":"documents.update","model":"document","action":"update","data":{},"timestamp":""}`
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
+
+	if _, found := c.Get("articles_list"); found {
+		t.Error("content cache should be invalidated after webhook")
+	}
+	if _, found := c.Get("attachment_abc"); !found {
+		t.Error("attachment cache should survive webhook invalidation")
+	}
+}
+
 func TestHealthCheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

@@ -133,3 +133,61 @@ func TestCache_ComplexValues(t *testing.T) {
 		t.Errorf("struct = %+v", ts)
 	}
 }
+
+func TestCache_Stale(t *testing.T) {
+	c := New()
+
+	c.SetStale("article_x", "last-good")
+
+	val, found := c.GetStale("article_x")
+	if !found {
+		t.Fatal("stale value should be found")
+	}
+	if val != "last-good" {
+		t.Errorf("stale value = %v, want 'last-good'", val)
+	}
+
+	if _, found := c.GetStale("missing"); found {
+		t.Error("missing stale key should not be found")
+	}
+}
+
+func TestCache_StaleSurvivesFlush(t *testing.T) {
+	c := New()
+
+	c.Set("content", "fresh")
+	c.SetStale("content", "last-good")
+
+	c.Flush()
+
+	if _, found := c.Get("content"); found {
+		t.Error("content should be gone after flush")
+	}
+	if val, found := c.GetStale("content"); !found || val != "last-good" {
+		t.Errorf("stale should survive flush, got (%v, %v)", val, found)
+	}
+}
+
+func TestCache_FlushContent(t *testing.T) {
+	c := New()
+
+	c.Set("articles_list", []string{"a", "b"})
+	c.Set("article_x", "some article")
+	c.Set("attachment_abc", "binary-data")
+	c.Set("attachment_def", "more-data")
+
+	c.FlushContent()
+
+	if _, found := c.Get("articles_list"); found {
+		t.Error("content key should be flushed")
+	}
+	if _, found := c.Get("article_x"); found {
+		t.Error("article key should be flushed")
+	}
+	if _, found := c.Get("attachment_abc"); !found {
+		t.Error("attachment key should survive FlushContent")
+	}
+	if _, found := c.Get("attachment_def"); !found {
+		t.Error("attachment key should survive FlushContent")
+	}
+}

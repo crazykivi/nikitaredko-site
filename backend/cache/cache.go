@@ -4,14 +4,23 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/patrickmn/go-cache"
 )
 
+// attachmentKeyPrefix — префикс ключей вложений (картинок и файлов) в кэше.
+// Вложения контент-адресуемы (ETag) и меняются редко, поэтому вебхук об
+// изменениях статей не сбрасывает их.
+const attachmentKeyPrefix = "attachment_"
+
 type Cache struct {
-	cache *cache.Cache
-	ttl   time.Duration
+	cache   *cache.Cache
+	ttl     time.Duration
+	staleMu sync.RWMutex
+	stale   map[string]interface{}
 }
 
 func New() *Cache {
@@ -35,6 +44,7 @@ func New() *Cache {
 	return &Cache{
 		cache: c,
 		ttl:   ttl,
+		stale: make(map[string]interface{}),
 	}
 }
 
@@ -57,6 +67,38 @@ func (c *Cache) Delete(key string) {
 func (c *Cache) Flush() {
 	c.cache.Flush()
 	log.Println("[Cache] Flushed")
+}
+
+// SetStale сохраняет копию значения, которая переживает истечение TTL и
+// сброс кэша. Используется как fallback, когда Outline недоступен.
+func (c *Cache) SetStale(key string, value interface{}) {
+	c.staleMu.Lock()
+	c.stale[key] = value
+	c.staleMu.Unlock()
+}
+
+// GetStale возвращает последнюю удачную копию значения, если она есть.
+func (c *Cache) GetStale(key string) (interface{}, bool) {
+	c.staleMu.RLock()
+	v, ok := c.stale[key]
+	c.staleMu.RUnlock()
+	return v, ok
+}
+
+// FlushContent удаляет всё закэшированное содержимое, кроме вложений.
+// Вебхук об изменении статьи должен сбросить списки и статьи, но не
+// вложения (они контент-адресуемы и меняются редко).
+func (c *Cache) FlushContent() {
+	items := c.cache.Items() // возвращает копию — безопасно удалять во время итерации
+	removed := 0
+	for k := range items {
+		if strings.HasPrefix(k, attachmentKeyPrefix) {
+			continue
+		}
+		c.cache.Delete(k)
+		removed++
+	}
+	log.Printf("[Cache] Content flushed (%d keys, attachments kept)", removed)
 }
 func (c *Cache) Keys() []string {
 	items := c.cache.Items()

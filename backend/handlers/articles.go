@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"log"
 	"math"
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	json "github.com/goccy/go-json"
+	"golang.org/x/image/draw"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/gin-gonic/gin"
@@ -31,6 +35,41 @@ var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
 
 const maxCacheCorruptionRetries = 2
 const attachmentCacheControl = "public, max-age=3600"
+
+// defaultImageMaxWidth — максимальная ширина проксируемых изображений.
+// Изображения шире этого значения уменьшаются на бэкенде.
+const defaultImageMaxWidth = 1600
+
+// maxImagePixels — защита от decompression-bomb: изображения с большим
+// числом пикселей не декодируются (проходят как есть).
+const maxImagePixels = 64_000_000
+
+// imageMaxWidth читает IMAGE_MAX_WIDTH из окружения; по умолчанию 1600.
+func imageMaxWidth() int {
+	if v := os.Getenv("IMAGE_MAX_WIDTH"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultImageMaxWidth
+}
+
+// staleFallback возвращает последнюю удачную копию значения из stale-кэша,
+// если она есть. Используется при недоступности Outline, чтобы отдать
+// предыдущий контент вместо ошибки.
+func staleFallback[T any](c *cache.Cache, key string) (T, bool) {
+	v, ok := c.GetStale(key)
+	if !ok {
+		var zero T
+		return zero, false
+	}
+	typed, ok := v.(T)
+	if !ok {
+		var zero T
+		return zero, false
+	}
+	return typed, true
+}
 
 type ArticleHandler struct {
 	outlineURL            string
@@ -420,11 +459,16 @@ func (h *ArticleHandler) fetchCollectionsFromAPI(cacheKey string) (map[string]Ou
 		}
 
 		h.cache.Set(cacheKey, m)
+		h.cache.SetStale(cacheKey, m)
 		log.Printf("[Cache] SET: %s (%d items)", cacheKey, len(m))
 		return m, nil
 	})
 
 	if err != nil {
+		if m, ok := staleFallback[map[string]OutlineCollection](h.cache, cacheKey); ok {
+			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
+			return m, nil
+		}
 		return nil, err
 	}
 
@@ -485,11 +529,16 @@ func (h *ArticleHandler) fetchDocsFromAPI(cacheKey string) ([]OutlineDocument, e
 		}
 
 		h.cache.Set(cacheKey, docs)
+		h.cache.SetStale(cacheKey, docs)
 		log.Printf("[Cache] SET: %s (%d items)", cacheKey, len(docs))
 		return docs, nil
 	})
 
 	if err != nil {
+		if docs, ok := staleFallback[[]OutlineDocument](h.cache, cacheKey); ok {
+			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
+			return docs, nil
+		}
 		return nil, err
 	}
 	docs, ok := result.([]OutlineDocument)
@@ -655,6 +704,11 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 			})
 			return
 		}
+		if article, ok := staleFallback[Article](h.cache, cacheKey); ok {
+			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
+			c.JSON(http.StatusOK, article)
+			return
+		}
 		c.JSON(http.StatusBadGateway, gin.H{
 			"error": "Failed to fetch article",
 		})
@@ -692,6 +746,7 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	article := h.mapToArticle(doc, collectionName, 0)
 
 	h.cache.Set(cacheKey, article)
+	h.cache.SetStale(cacheKey, article)
 	c.JSON(http.StatusOK, article)
 }
 
@@ -732,6 +787,64 @@ func hasTag(tags []string, target string) bool {
 	return false
 }
 
+// searchEntry — статья с заранее нормализованными (lowercase) заголовком
+// и контентом для быстрого поиска без ToLower на каждый запрос.
+type searchEntry struct {
+	article      Article
+	lowerTitle   string
+	lowerContent string
+}
+
+// getSearchIndex возвращает нормализованный поисковый индекс, кэшируемый
+// под ключом "search_index". Индекс строится один раз из getPublicArticles.
+func (h *ArticleHandler) getSearchIndex() ([]searchEntry, error) {
+	cacheKey := "search_index"
+	if cached, found := h.cache.Get(cacheKey); found {
+		if idx, ok := cached.([]searchEntry); ok {
+			log.Printf("[Cache] HIT: %s", cacheKey)
+			return idx, nil
+		}
+		log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
+		h.cache.Delete(cacheKey)
+	}
+
+	result, err, _ := h.sfGroup.Do("search_index", func() (interface{}, error) {
+		if cached, found := h.cache.Get(cacheKey); found {
+			if idx, ok := cached.([]searchEntry); ok {
+				return idx, nil
+			}
+			h.cache.Delete(cacheKey)
+		}
+
+		articles, err := h.getPublicArticles()
+		if err != nil {
+			return nil, err
+		}
+
+		idx := make([]searchEntry, 0, len(articles))
+		for _, art := range articles {
+			idx = append(idx, searchEntry{
+				article:      art,
+				lowerTitle:   strings.ToLower(art.Title),
+				lowerContent: strings.ToLower(art.Content),
+			})
+		}
+
+		h.cache.Set(cacheKey, idx)
+		log.Printf("[Cache] SET: %s (%d entries)", cacheKey, len(idx))
+		return idx, nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+	idx, ok := result.([]searchEntry)
+	if !ok {
+		return nil, fmt.Errorf("unexpected type from singleflight in getSearchIndex: %T", result)
+	}
+	return idx, nil
+}
+
 func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	query := c.Query("q")
 	if query == "" {
@@ -739,7 +852,7 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 		return
 	}
 
-	allArticles, err := h.getPublicArticles()
+	index, err := h.getSearchIndex()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch articles"})
 		return
@@ -748,16 +861,15 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	queryLower := strings.ToLower(query)
 	var results []Article
 
-	for _, art := range allArticles {
-
-		titleMatch := strings.Contains(strings.ToLower(art.Title), queryLower)
-		contentMatch := strings.Contains(strings.ToLower(art.Content), queryLower)
+	for _, entry := range index {
+		titleMatch := strings.Contains(entry.lowerTitle, queryLower)
+		contentMatch := strings.Contains(entry.lowerContent, queryLower)
 
 		if titleMatch || contentMatch {
-			res := art
+			res := entry.article
 			res.Content = ""
-			res.Tags = make([]string, len(art.Tags))
-			copy(res.Tags, art.Tags)
+			res.Tags = make([]string, len(entry.article.Tags))
+			copy(res.Tags, entry.article.Tags)
 			if titleMatch {
 				res.Tags = append(res.Tags, "title-match")
 			}
@@ -935,6 +1047,66 @@ func (h *ArticleHandler) isCollectionAllowed(name string) bool {
 	return ok
 }
 
+// optimizeImage уменьшает слишком большие JPEG/PNG изображения до
+// imageMaxWidth(). Возвращает исходные байты, если изображение достаточно
+// маленькое, формат не поддерживается, декодирование не удалось, число
+// пикселей слишком велико (защита от decompression-bomb) или результат
+// перекодировки не меньше исходного.
+func optimizeImage(body []byte, contentType string) ([]byte, string) {
+	ct := strings.ToLower(contentType)
+	var format string
+	switch {
+	case strings.Contains(ct, "jpeg") || strings.Contains(ct, "jpg"):
+		format = "jpeg"
+	case strings.Contains(ct, "png"):
+		format = "png"
+	default:
+		return body, contentType
+	}
+
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil {
+		return body, contentType
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return body, contentType
+	}
+	maxW := imageMaxWidth()
+	if cfg.Width <= maxW {
+		return body, contentType
+	}
+
+	src, _, err := image.Decode(bytes.NewReader(body))
+	if err != nil {
+		return body, contentType
+	}
+
+	newHeight := int(float64(cfg.Height) * float64(maxW) / float64(cfg.Width))
+	if newHeight < 1 {
+		newHeight = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, maxW, newHeight))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
+
+	var buf bytes.Buffer
+	if format == "jpeg" {
+		if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+			return body, contentType
+		}
+	} else if err := png.Encode(&buf, dst); err != nil {
+		return body, contentType
+	}
+	if buf.Len() >= len(body) {
+		return body, contentType
+	}
+
+	newCT := contentType
+	if format == "jpeg" {
+		newCT = "image/jpeg"
+	}
+	return buf.Bytes(), newCT
+}
+
 func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	id := c.Query("id")
 	if id == "" {
@@ -1002,6 +1174,8 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	}
 
 	contentType := resp.Header.Get("Content-Type")
+
+	body, contentType = optimizeImage(body, contentType)
 
 	sum := sha256.Sum256(body)
 	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))

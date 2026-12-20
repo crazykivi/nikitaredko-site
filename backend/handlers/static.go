@@ -17,14 +17,19 @@ import (
 	goldmarkhtml "github.com/yuin/goldmark/renderer/html"
 )
 
+// Regexes для prerender-инъекции SEO-тегов. Они устойчивы к порядку
+// атрибутов и наличию/отсутствию content: матчится любой <meta> с нужным
+// name/property. \s (а не \b) перед name/property исключает ложные срабатывания
+// на data-name и подобных атрибутах. Замена всегда подставляет канонический тег.
+// Полный SSR/SSG — долгосрочная альтернатива этому regex-подходу.
 var (
 	reTitle    = regexp.MustCompile(`<title>[^<]*</title>`)
-	reMetaDesc = regexp.MustCompile(`<meta name="description" content="[^"]*"[^>]*/?>`)
-	reOgTitle  = regexp.MustCompile(`<meta property="og:title" content="[^"]*"[^>]*/?>`)
-	reOgDesc   = regexp.MustCompile(`<meta property="og:description" content="[^"]*"[^>]*/?>`)
-	reOgURL    = regexp.MustCompile(`<meta property="og:url" content="[^"]*"[^>]*/?>`)
-	reOgType   = regexp.MustCompile(`<meta property="og:type" content="[^"]*"[^>]*/?>`)
-	reOgImage  = regexp.MustCompile(`<meta property="og:image" content="[^"]*"[^>]*/?>`)
+	reMetaDesc = regexp.MustCompile(`<meta[^>]*\sname="description"[^>]*>`)
+	reOgTitle  = regexp.MustCompile(`<meta[^>]*\sproperty="og:title"[^>]*>`)
+	reOgDesc   = regexp.MustCompile(`<meta[^>]*\sproperty="og:description"[^>]*>`)
+	reOgURL    = regexp.MustCompile(`<meta[^>]*\sproperty="og:url"[^>]*>`)
+	reOgType   = regexp.MustCompile(`<meta[^>]*\sproperty="og:type"[^>]*>`)
+	reOgImage  = regexp.MustCompile(`<meta[^>]*\sproperty="og:image"[^>]*>`)
 	seoRegexes = []struct {
 		name string
 		re   *regexp.Regexp
