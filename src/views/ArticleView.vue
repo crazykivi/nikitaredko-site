@@ -9,12 +9,14 @@ import Giscus from "@giscus/vue";
 import { useArticleLoader } from "../composables/useArticleLoader";
 import { useArticleTOC } from "../composables/useArticleTOC";
 import { useCopyButtons } from "../composables/useCopyButtons";
+import { useImageLightbox } from "../composables/useImageLightbox";
 import { useTheme } from "../composables/useTheme";
 import { createMarkdownRenderer } from "../utils/markdownRenderer";
 import { buildArticleSeo } from "../utils/articleSeo";
 
 import ReadingProgressBar from "../components/ReadingProgressBar.vue";
 import FloatingTOC from "../components/FloatingTOC.vue";
+import ImageLightbox from "../components/ImageLightbox.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -42,6 +44,16 @@ const articleContent = computed(() => article.value?.content);
 const { tocItems } = useArticleTOC(articleContent);
 
 const { copyToast, injectCopyButtons } = useCopyButtons();
+
+const articleBodyRef = ref<HTMLElement | null>(null);
+const {
+  isOpen: lightboxOpen,
+  currentIndex: lightboxIndex,
+  images: lightboxImages,
+  close: closeLightbox,
+  prev: prevImage,
+  next: nextImage,
+} = useImageLightbox(articleBodyRef);
 
 const activeHeadingId = ref("");
 
@@ -201,7 +213,7 @@ onUnmounted(() => {
       <div
         class="prose prose-neutral dark:prose-invert max-w-none break-words article-content"
       >
-        <div v-html="renderMarkdown(article.content || '')"></div>
+        <div ref="articleBodyRef" v-html="renderMarkdown(article.content || '')"></div>
       </div>
 
       <div class="mt-16 pt-8 border-t border-border">
@@ -325,6 +337,14 @@ onUnmounted(() => {
     v-if="article && tocItems.length > 1"
     :items="tocItems"
     :active-id="activeHeadingId"
+  />
+  <ImageLightbox
+    :open="lightboxOpen"
+    :images="lightboxImages"
+    :index="lightboxIndex"
+    @close="closeLightbox"
+    @prev="prevImage"
+    @next="nextImage"
   />
   <Transition name="toast">
     <div
