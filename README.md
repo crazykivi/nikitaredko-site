@@ -1,6 +1,6 @@
 # nikitaredko-site
 
-![Build Status](https://img.shields.io/badge/build-passing-brightgreen?style=flat-square)
+[![Build Status](https://github.com/crazykivi/nikitaredko-site/actions/workflows/test.yml/badge.svg)](https://github.com/crazykivi/nikitaredko-site/actions/workflows/test.yml)
 ![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&logo=go)
 ![Vue Version](https://img.shields.io/badge/Vue-3.x-42b883?style=flat-square&logo=vue.js)
 ![License](https://img.shields.io/badge/License-Apache%202.0-blue?style=flat-square)
