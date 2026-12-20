@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"io"
 	"log"
 	"math"
@@ -19,6 +22,7 @@ import (
 	"time"
 
 	json "github.com/goccy/go-json"
+	"golang.org/x/image/draw"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/gin-gonic/gin"
@@ -986,6 +990,66 @@ func (h *ArticleHandler) isCollectionAllowed(name string) bool {
 	return ok
 }
 
+// optimizeImage уменьшает слишком большие JPEG/PNG изображения до
+// imageMaxWidth(). Возвращает исходные байты, если изображение достаточно
+// маленькое, формат не поддерживается, декодирование не удалось, число
+// пикселей слишком велико (защита от decompression-bomb) или результат
+// перекодировки не меньше исходного.
+func optimizeImage(body []byte, contentType string) ([]byte, string) {
+	ct := strings.ToLower(contentType)
+	var format string
+	switch {
+	case strings.Contains(ct, "jpeg") || strings.Contains(ct, "jpg"):
+		format = "jpeg"
+	case strings.Contains(ct, "png"):
+		format = "png"
+	default:
+		return body, contentType
+	}
+
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil {
+		return body, contentType
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > maxImagePixels {
+		return body, contentType
+	}
+	maxW := imageMaxWidth()
+	if cfg.Width <= maxW {
+		return body, contentType
+	}
+
+	src, _, err := image.Decode(bytes.NewReader(body))
+	if err != nil {
+		return body, contentType
+	}
+
+	newHeight := int(float64(cfg.Height) * float64(maxW) / float64(cfg.Width))
+	if newHeight < 1 {
+		newHeight = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, maxW, newHeight))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
+
+	var buf bytes.Buffer
+	if format == "jpeg" {
+		if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
+			return body, contentType
+		}
+	} else if err := png.Encode(&buf, dst); err != nil {
+		return body, contentType
+	}
+	if buf.Len() >= len(body) {
+		return body, contentType
+	}
+
+	newCT := contentType
+	if format == "jpeg" {
+		newCT = "image/jpeg"
+	}
+	return buf.Bytes(), newCT
+}
+
 func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	id := c.Query("id")
 	if id == "" {
@@ -1053,6 +1117,8 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	}
 
 	contentType := resp.Header.Get("Content-Type")
+
+	body, contentType = optimizeImage(body, contentType)
 
 	sum := sha256.Sum256(body)
 	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))
