@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 
 const phrases = [
   'о коде и багах',
@@ -13,6 +13,8 @@ const currentPhrase = ref(0)
 const displayedText = ref('')
 const isDeleting = ref(false)
 const typingSpeed = ref(100)
+
+let typingTimer: ReturnType<typeof setTimeout> | undefined
 
 const typeEffect = () => {
   const fullText = phrases[currentPhrase.value]
@@ -38,11 +40,17 @@ const typeEffect = () => {
     }
   }
   
-  setTimeout(typeEffect, typingSpeed.value)
+  typingTimer = setTimeout(typeEffect, typingSpeed.value)
 }
 
 onMounted(() => {
-  setTimeout(typeEffect, 1000)
+  typingTimer = setTimeout(typeEffect, 1000)
+})
+
+onUnmounted(() => {
+  if (typingTimer !== undefined) {
+    clearTimeout(typingTimer)
+  }
 })
 </script>
 
@@ -53,7 +61,7 @@ onMounted(() => {
         <p class="text-sm font-mono text-muted uppercase tracking-widest animate-fade-in">
           Привет, я Никита
         </p>
-        <h1 class="text-5xl md:text-7xl min-w-0 md:min-w-[800px] font-bold tracking-tight">
+        <h1 class="text-5xl md:text-7xl min-w-0 font-bold tracking-tight">
           Пишу
           <span class="text-foreground/60">
             {{ displayedText }}
