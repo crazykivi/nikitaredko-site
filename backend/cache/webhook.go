@@ -125,13 +125,13 @@ func (c *Cache) handleEvent(event OutlineWebhookEvent) {
 	case "document", "collection":
 		switch event.Action {
 		case "create", "update", "delete", "publish", "unpublish", "archive", "unarchive":
-			log.Printf("[Webhook] Invalidating cache for %s %s", event.Model, event.Action)
-			c.Flush()
+			log.Printf("[Webhook] Invalidating content cache for %s %s", event.Model, event.Action)
+			c.FlushContent()
 			return
 		}
 	}
-	log.Printf("[Webhook] Invalidating cache (default)")
-	c.Flush()
+	log.Printf("[Webhook] Invalidating content cache (default)")
+	c.FlushContent()
 }
 func (c *Cache) HealthCheck(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, gin.H{

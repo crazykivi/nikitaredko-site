@@ -388,6 +388,72 @@ func TestGetArticle(t *testing.T) {
 	})
 }
 
+func TestGetArticle_StaleFallback(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+
+	// failMode переключает поведение маршрута documents.info после первого
+	// успешного запроса, который наполняет кэш и stale-копию.
+	type failMode int
+	const (
+		failNone failMode = iota
+		fail500
+		fail404
+	)
+
+	var mode failMode
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			switch mode {
+			case fail500:
+				http.Error(w, "upstream failure", http.StatusInternalServerError)
+			case fail404:
+				http.Error(w, "not found", http.StatusNotFound)
+			default:
+				okData(w, OutlineDocument{
+					ID:           "a1",
+					Title:        "Hello",
+					Text:         "Body text",
+					PublishedAt:  &pub,
+					CollectionID: "c1",
+				})
+			}
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	// Первый запрос успешен и наполняет кэш и stale-копию.
+	w := doGetArticle(t, h, "a1")
+	if w.Code != http.StatusOK {
+		t.Fatalf("warmup status = %d, want 200", w.Code)
+	}
+
+	t.Run("500 from outline serves stale article", func(t *testing.T) {
+		h.cache.Flush() // имитируем истечение TTL / рестарт
+		mode = fail500
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (stale fallback), body=%s", w.Code, w.Body.String())
+		}
+		var art Article
+		if err := json.Unmarshal(w.Body.Bytes(), &art); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if art.ID != "a1" || art.Title != "Hello" {
+			t.Errorf("unexpected stale article: %+v", art)
+		}
+	})
+
+	t.Run("404 from outline is not masked by stale", func(t *testing.T) {
+		h.cache.Flush()
+		mode = fail404
+		w := doGetArticle(t, h, "a1")
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404 (stale must not mask a real 404), body=%s", w.Code, w.Body.String())
+		}
+	})
+}
+
 func TestCanServeDocument(t *testing.T) {
 	pub := "2025-01-01T00:00:00Z"
 	blogColl := map[string]OutlineCollection{

@@ -32,6 +32,41 @@ var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
 const maxCacheCorruptionRetries = 2
 const attachmentCacheControl = "public, max-age=3600"
 
+// defaultImageMaxWidth — максимальная ширина проксируемых изображений.
+// Изображения шире этого значения уменьшаются на бэкенде.
+const defaultImageMaxWidth = 1600
+
+// maxImagePixels — защита от decompression-bomb: изображения с большим
+// числом пикселей не декодируются (проходят как есть).
+const maxImagePixels = 64_000_000
+
+// imageMaxWidth читает IMAGE_MAX_WIDTH из окружения; по умолчанию 1600.
+func imageMaxWidth() int {
+	if v := os.Getenv("IMAGE_MAX_WIDTH"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultImageMaxWidth
+}
+
+// staleFallback возвращает последнюю удачную копию значения из stale-кэша,
+// если она есть. Используется при недоступности Outline, чтобы отдать
+// предыдущий контент вместо ошибки.
+func staleFallback[T any](c *cache.Cache, key string) (T, bool) {
+	v, ok := c.GetStale(key)
+	if !ok {
+		var zero T
+		return zero, false
+	}
+	typed, ok := v.(T)
+	if !ok {
+		var zero T
+		return zero, false
+	}
+	return typed, true
+}
+
 type ArticleHandler struct {
 	outlineURL            string
 	apiKey                string
@@ -420,11 +455,16 @@ func (h *ArticleHandler) fetchCollectionsFromAPI(cacheKey string) (map[string]Ou
 		}
 
 		h.cache.Set(cacheKey, m)
+		h.cache.SetStale(cacheKey, m)
 		log.Printf("[Cache] SET: %s (%d items)", cacheKey, len(m))
 		return m, nil
 	})
 
 	if err != nil {
+		if m, ok := staleFallback[map[string]OutlineCollection](h.cache, cacheKey); ok {
+			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
+			return m, nil
+		}
 		return nil, err
 	}
 
@@ -485,11 +525,16 @@ func (h *ArticleHandler) fetchDocsFromAPI(cacheKey string) ([]OutlineDocument, e
 		}
 
 		h.cache.Set(cacheKey, docs)
+		h.cache.SetStale(cacheKey, docs)
 		log.Printf("[Cache] SET: %s (%d items)", cacheKey, len(docs))
 		return docs, nil
 	})
 
 	if err != nil {
+		if docs, ok := staleFallback[[]OutlineDocument](h.cache, cacheKey); ok {
+			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
+			return docs, nil
+		}
 		return nil, err
 	}
 	docs, ok := result.([]OutlineDocument)
@@ -655,6 +700,11 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 			})
 			return
 		}
+		if article, ok := staleFallback[Article](h.cache, cacheKey); ok {
+			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
+			c.JSON(http.StatusOK, article)
+			return
+		}
 		c.JSON(http.StatusBadGateway, gin.H{
 			"error": "Failed to fetch article",
 		})
@@ -692,6 +742,7 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	article := h.mapToArticle(doc, collectionName, 0)
 
 	h.cache.Set(cacheKey, article)
+	h.cache.SetStale(cacheKey, article)
 	c.JSON(http.StatusOK, article)
 }
 
