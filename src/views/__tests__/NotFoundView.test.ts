@@ -57,5 +57,8 @@ describe('NotFoundView', () => {
         expect(wrapper.find('h1').text()).toBe('404')
         expect(wrapper.find('h1').classes()).toContain('text-foreground')
         wrapper.unmount()
+
+        // animate самозакрывается (~t=4360), glitchInterval очищается в onUnmounted.
+        expect(vi.getTimerCount()).toBe(0)
     })
 })

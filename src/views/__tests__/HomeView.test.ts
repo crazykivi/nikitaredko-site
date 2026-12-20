@@ -51,4 +51,34 @@ describe('HomeView', () => {
         expect(wrapper.find('.home-text h1').text()).toContain('о к')
         wrapper.unmount()
     })
+
+    it('types the full phrase, pauses, then deletes it', async () => {
+        const wrapper = mount(HomeView, {
+            global: { stubs: { RouterLink: RouterLinkStub } },
+        })
+        const heading = () => wrapper.find('.home-text h1').text()
+        const full = 'о коде и багах'
+
+        // t=1000: появляется первый символ.
+        vi.advanceTimersByTime(1000)
+        await wrapper.vm.$nextTick()
+        expect(heading()).toContain('о')
+
+        // t=2300: фраза набрана целиком (14 символов по 100ms).
+        vi.advanceTimersByTime(1300)
+        await wrapper.vm.$nextTick()
+        expect(heading()).toContain(full)
+
+        // Пауза 2000ms: фраза остаётся полной вплоть до t=4300.
+        vi.advanceTimersByTime(1999)
+        await wrapper.vm.$nextTick()
+        expect(heading()).toContain(full)
+
+        // t=4300: начинается стирание (по 50ms), фраза уже не полная.
+        vi.advanceTimersByTime(1)
+        await wrapper.vm.$nextTick()
+        expect(heading()).not.toContain(full)
+
+        wrapper.unmount()
+    })
 })
