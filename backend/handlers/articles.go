@@ -787,6 +787,64 @@ func hasTag(tags []string, target string) bool {
 	return false
 }
 
+// searchEntry — статья с заранее нормализованными (lowercase) заголовком
+// и контентом для быстрого поиска без ToLower на каждый запрос.
+type searchEntry struct {
+	article      Article
+	lowerTitle   string
+	lowerContent string
+}
+
+// getSearchIndex возвращает нормализованный поисковый индекс, кэшируемый
+// под ключом "search_index". Индекс строится один раз из getPublicArticles.
+func (h *ArticleHandler) getSearchIndex() ([]searchEntry, error) {
+	cacheKey := "search_index"
+	if cached, found := h.cache.Get(cacheKey); found {
+		if idx, ok := cached.([]searchEntry); ok {
+			log.Printf("[Cache] HIT: %s", cacheKey)
+			return idx, nil
+		}
+		log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
+		h.cache.Delete(cacheKey)
+	}
+
+	result, err, _ := h.sfGroup.Do("search_index", func() (interface{}, error) {
+		if cached, found := h.cache.Get(cacheKey); found {
+			if idx, ok := cached.([]searchEntry); ok {
+				return idx, nil
+			}
+			h.cache.Delete(cacheKey)
+		}
+
+		articles, err := h.getPublicArticles()
+		if err != nil {
+			return nil, err
+		}
+
+		idx := make([]searchEntry, 0, len(articles))
+		for _, art := range articles {
+			idx = append(idx, searchEntry{
+				article:      art,
+				lowerTitle:   strings.ToLower(art.Title),
+				lowerContent: strings.ToLower(art.Content),
+			})
+		}
+
+		h.cache.Set(cacheKey, idx)
+		log.Printf("[Cache] SET: %s (%d entries)", cacheKey, len(idx))
+		return idx, nil
+	})
+
+	if err != nil {
+		return nil, err
+	}
+	idx, ok := result.([]searchEntry)
+	if !ok {
+		return nil, fmt.Errorf("unexpected type from singleflight in getSearchIndex: %T", result)
+	}
+	return idx, nil
+}
+
 func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	query := c.Query("q")
 	if query == "" {
@@ -794,7 +852,7 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 		return
 	}
 
-	allArticles, err := h.getPublicArticles()
+	index, err := h.getSearchIndex()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch articles"})
 		return
@@ -803,16 +861,15 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	queryLower := strings.ToLower(query)
 	var results []Article
 
-	for _, art := range allArticles {
-
-		titleMatch := strings.Contains(strings.ToLower(art.Title), queryLower)
-		contentMatch := strings.Contains(strings.ToLower(art.Content), queryLower)
+	for _, entry := range index {
+		titleMatch := strings.Contains(entry.lowerTitle, queryLower)
+		contentMatch := strings.Contains(entry.lowerContent, queryLower)
 
 		if titleMatch || contentMatch {
-			res := art
+			res := entry.article
 			res.Content = ""
-			res.Tags = make([]string, len(art.Tags))
-			copy(res.Tags, art.Tags)
+			res.Tags = make([]string, len(entry.article.Tags))
+			copy(res.Tags, entry.article.Tags)
 			if titleMatch {
 				res.Tags = append(res.Tags, "title-match")
 			}
