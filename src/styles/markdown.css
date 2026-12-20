@@ -84,6 +84,43 @@
   max-width: 100%;
   height: auto;
 }
+
+/* Картинки в статьях: заглушка-шиммер пока изображение загружается,
+   курсор «лупа» намекает на просмотр на полный экран */
+.prose img.article-img {
+  cursor: zoom-in;
+  border-radius: 0.5rem;
+}
+
+.prose img.article-img:not(.img-loaded) {
+  background: linear-gradient(
+    100deg,
+    rgb(113 113 122 / 0.08) 30%,
+    rgb(113 113 122 / 0.18) 50%,
+    rgb(113 113 122 / 0.08) 70%
+  );
+  background-size: 200% 100%;
+  animation: article-img-shimmer 1.4s ease infinite;
+}
+
+.dark .prose img.article-img:not(.img-loaded) {
+  background: linear-gradient(
+    100deg,
+    rgb(113 113 122 / 0.12) 30%,
+    rgb(113 113 122 / 0.25) 50%,
+    rgb(113 113 122 / 0.12) 70%
+  );
+  background-size: 200% 100%;
+}
+
+@keyframes article-img-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
 .prose h1 { @apply text-3xl font-bold mt-8 mb-4; }
 .prose h2 { @apply text-2xl font-semibold mt-6 mb-3; }
 .prose h3 { @apply text-xl font-semibold mt-4 mb-2; }
