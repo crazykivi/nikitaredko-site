@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"html"
+	"log"
 	"net/http"
 	"os"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	json "github.com/goccy/go-json"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
@@ -72,47 +72,31 @@ var errAboutNotFound = errors.New("About page not found in Outline")
 
 func (h *AboutHandler) loadAbout(ctx context.Context) (AboutResponse, error) {
 	return cachedFetch(h.cache, &h.sfGroup, "about_page", func() (AboutResponse, error) {
-		aboutDocID := os.Getenv("ABOUT_DOCUMENT_ID")
-		var content string
-		var updatedAt string
+		var doc OutlineDocument
+		var err error
 
-		if aboutDocID != "" {
-			body := map[string]interface{}{"id": aboutDocID}
-			data, err := h.articleHandler.callOutlineAPI(ctx, "/api/documents.info", body)
-			if err != nil {
-				return AboutResponse{}, errors.New("failed to fetch about document")
-			}
-			var doc OutlineDocument
-			if err := json.Unmarshal(data, &doc); err == nil {
-				content = doc.Text
-				if content == "" {
-					content = doc.Content
-				}
-				updatedAt = doc.UpdatedAt
-			}
+		if aboutDocID := os.Getenv("ABOUT_DOCUMENT_ID"); aboutDocID != "" {
+			doc, err = h.articleHandler.fetchServableDocumentByID(ctx, aboutDocID)
 		} else {
-			docs, err := h.articleHandler.fetchAllDocs()
-			if err != nil {
-				return AboutResponse{}, errors.New("failed to fetch documents")
+			doc, err = h.articleHandler.findServableDocumentByTitle([]string{"About", "Обо мне"})
+		}
+		if err != nil {
+			if errors.Is(err, ErrOutlineNotFound) {
+				return AboutResponse{}, errAboutNotFound
 			}
-			for _, doc := range docs {
-				if strings.EqualFold(doc.Title, "About") || strings.EqualFold(doc.Title, "Обо мне") {
-					content = doc.Text
-					if content == "" {
-						content = doc.Content
-					}
-					updatedAt = doc.UpdatedAt
-					break
-				}
-			}
+			return AboutResponse{}, err
 		}
 
+		content := doc.Text
+		if content == "" {
+			content = doc.Content
+		}
 		if content == "" {
 			return AboutResponse{}, errAboutNotFound
 		}
 
 		response := parseAboutMarkdown(content)
-		response.LastUpdated = updatedAt
+		response.LastUpdated = doc.UpdatedAt
 		return response, nil
 	})
 }
@@ -124,7 +108,8 @@ func (h *AboutHandler) GetAbout(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Printf("[About] load failed: %v", err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to load about page"})
 		return
 	}
 	c.JSON(http.StatusOK, response)

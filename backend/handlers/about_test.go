@@ -286,9 +286,10 @@ func newAboutTestHandler(t *testing.T, mock *outlineMock, mutate ...func(*Articl
 func TestLoadAbout(t *testing.T) {
 	t.Run("document id from env", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		pub := "2025-01-01T00:00:00Z"
 		doc := OutlineDocument{
 			ID: "about-1", Title: "Whatever", Text: fullMarkdownContent,
-			UpdatedAt: "2025-01-02T00:00:00Z",
+			PublishedAt: &pub, UpdatedAt: "2025-01-02T00:00:00Z",
 		}
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": infoRouteExpectID(doc),
@@ -319,10 +320,11 @@ func TestLoadAbout(t *testing.T) {
 
 	t.Run("title search finds About case insensitive", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.list": docsRoute(
 				OutlineDocument{ID: "1", Title: "Other", Text: "nope"},
-				OutlineDocument{ID: "2", Title: "about", Text: fullMarkdownContent, UpdatedAt: "u1"},
+				OutlineDocument{ID: "2", Title: "about", Text: fullMarkdownContent, PublishedAt: &pub, UpdatedAt: "u1"},
 			),
 		})
 		h := newAboutTestHandler(t, mock)
@@ -344,10 +346,11 @@ func TestLoadAbout(t *testing.T) {
 
 	t.Run("title search finds russian title and content fallback", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.list": docsRoute(OutlineDocument{
 				ID: "a", Title: "обо мне", Text: "", Content: fullMarkdownContent,
-				UpdatedAt: "2025-03-04T00:00:00Z",
+				PublishedAt: &pub, UpdatedAt: "2025-03-04T00:00:00Z",
 			}),
 		})
 		h := newAboutTestHandler(t, mock)
@@ -377,8 +380,9 @@ func TestLoadAbout(t *testing.T) {
 
 	t.Run("not found when document content empty", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "empty-doc")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", Title: "About"}),
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", Title: "About", PublishedAt: &pub}),
 		})
 		h := newAboutTestHandler(t, mock)
 		if _, err := h.loadAbout(context.Background()); !errors.Is(err, errAboutNotFound) {
@@ -386,14 +390,45 @@ func TestLoadAbout(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid document json yields not found", func(t *testing.T) {
+	t.Run("draft document is not served", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "about-1", Title: "About", Text: fullMarkdownContent}),
+		})
+		h := newAboutTestHandler(t, mock)
+		if _, err := h.loadAbout(context.Background()); !errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want errAboutNotFound for unpublished document", err)
+		}
+	})
+
+	t.Run("title search picks most recent document", func(t *testing.T) {
+		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(
+				OutlineDocument{ID: "old", Title: "About", Text: "old content", PublishedAt: &pub, UpdatedAt: "2024-01-01T00:00:00Z"},
+				OutlineDocument{ID: "new", Title: "About", Text: "new content", PublishedAt: &pub, UpdatedAt: "2025-06-01T00:00:00Z"},
+			),
+		})
+		h := newAboutTestHandler(t, mock)
+		resp, err := h.loadAbout(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if resp.LastUpdated != "2025-06-01T00:00:00Z" {
+			t.Errorf("LastUpdated = %q, want most recent document", resp.LastUpdated)
+		}
+	})
+
+	t.Run("invalid document json yields error", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": rawRoute(`{"ok":true,"data":"not-json"}`),
 		})
 		h := newAboutTestHandler(t, mock)
-		if _, err := h.loadAbout(context.Background()); !errors.Is(err, errAboutNotFound) {
-			t.Fatalf("err = %v, want errAboutNotFound", err)
+		_, err := h.loadAbout(context.Background())
+		if err == nil || errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want a parse error (not not-found)", err)
 		}
 	})
 
@@ -404,8 +439,8 @@ func TestLoadAbout(t *testing.T) {
 		})
 		h := newAboutTestHandler(t, mock)
 		_, err := h.loadAbout(context.Background())
-		if err == nil || err.Error() != "failed to fetch about document" {
-			t.Fatalf("err = %v, want failed to fetch about document", err)
+		if err == nil || errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want an upstream error (not not-found)", err)
 		}
 	})
 
@@ -416,8 +451,8 @@ func TestLoadAbout(t *testing.T) {
 		})
 		h := newAboutTestHandler(t, mock)
 		_, err := h.loadAbout(context.Background())
-		if err == nil || err.Error() != "failed to fetch documents" {
-			t.Fatalf("err = %v, want failed to fetch documents", err)
+		if err == nil || errors.Is(err, errAboutNotFound) {
+			t.Fatalf("err = %v, want an upstream error (not not-found)", err)
 		}
 	})
 
@@ -448,9 +483,10 @@ func TestLoadAbout(t *testing.T) {
 
 	t.Run("corrupted cache is recomputed", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.list": docsRoute(OutlineDocument{
-				ID: "a", Title: "About", Text: fullMarkdownContent,
+				ID: "a", Title: "About", Text: fullMarkdownContent, PublishedAt: &pub,
 			}),
 		})
 		h := newAboutTestHandler(t, mock)
@@ -479,9 +515,10 @@ func TestGetAbout(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": infoRoute(OutlineDocument{
-				ID: "about-1", Text: fullMarkdownContent, UpdatedAt: "u",
+				ID: "about-1", Text: fullMarkdownContent, PublishedAt: &pub, UpdatedAt: "u",
 			}),
 		})
 		h := newAboutTestHandler(t, mock)
@@ -500,8 +537,9 @@ func TestGetAbout(t *testing.T) {
 
 	t.Run("not found returns 404", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "empty-doc")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc"}),
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", PublishedAt: &pub}),
 		})
 		h := newAboutTestHandler(t, mock)
 		w := doGet(t, h)
@@ -513,18 +551,21 @@ func TestGetAbout(t *testing.T) {
 		}
 	})
 
-	t.Run("api error returns 500", func(t *testing.T) {
+	t.Run("api error returns 502 with generic message", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": errorRoute(http.StatusInternalServerError),
 		})
 		h := newAboutTestHandler(t, mock)
 		w := doGet(t, h)
-		if w.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500", w.Code)
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
 		}
-		if !strings.Contains(w.Body.String(), "failed to fetch about document") {
+		if !strings.Contains(w.Body.String(), "Failed to load about page") {
 			t.Errorf("body = %s", w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "upstream failure") {
+			t.Errorf("internal error leaked to client: %s", w.Body.String())
 		}
 	})
 }
@@ -539,9 +580,10 @@ func TestAboutServePage(t *testing.T) {
 
 	t.Run("success renders static content", func(t *testing.T) {
 		t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": infoRoute(OutlineDocument{
-				ID: "about-1", Text: fullMarkdownContent, UpdatedAt: "2025-01-01T00:00:00Z",
+				ID: "about-1", Text: fullMarkdownContent, PublishedAt: &pub, UpdatedAt: "2025-01-01T00:00:00Z",
 			}),
 		})
 		ah := newHTTPTestHandler(t, mock)
