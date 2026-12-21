@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"flag"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -179,7 +178,6 @@ func loadConfig() {
 
 	if isProduction {
 		gin.SetMode(gin.ReleaseMode)
-		gin.DefaultWriter = io.Discard
 		return
 	}
 

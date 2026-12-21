@@ -287,6 +287,7 @@ func TestIsHidden(t *testing.T) {
 func TestBuildArticleTree(t *testing.T) {
 	now := "2025-01-01T00:00:00Z"
 	parentID := "parent-1"
+	childID := "child-1"
 
 	tests := []struct {
 		name           string
@@ -354,6 +355,66 @@ func TestBuildArticleTree(t *testing.T) {
 			},
 			handler:  &ArticleHandler{allowAllCollections: true},
 			expected: []Article{},
+		},
+		{
+			name: "grandchildren preserved and levels correct when child precedes parent",
+			docs: []OutlineDocument{
+				{
+					ID:               "grandchild-1",
+					Title:            "Grandchild",
+					CollectionID:     "coll-1",
+					PublishedAt:      &now,
+					ParentDocumentID: &childID,
+					Text:             "Grandchild content",
+				},
+				{
+					ID:               childID,
+					Title:            "Child",
+					CollectionID:     "coll-1",
+					PublishedAt:      &now,
+					ParentDocumentID: &parentID,
+					Text:             "Child content",
+				},
+				{
+					ID:           parentID,
+					Title:        "Parent",
+					CollectionID: "coll-1",
+					PublishedAt:  &now,
+					Text:         "Parent content",
+				},
+			},
+			collectionsMap: map[string]OutlineCollection{
+				"coll-1": {ID: "coll-1", Name: "Blog"},
+			},
+			handler: &ArticleHandler{allowAllCollections: true},
+			expected: []Article{
+				{
+					ID:             parentID,
+					Title:          "Parent",
+					CollectionID:   "coll-1",
+					CollectionName: "Blog",
+					Level:          0,
+					Children: []Article{
+						{
+							ID:             childID,
+							Title:          "Child",
+							CollectionID:   "coll-1",
+							CollectionName: "Blog",
+							Level:          1,
+							Children: []Article{
+								{
+									ID:             "grandchild-1",
+									Title:          "Grandchild",
+									CollectionID:   "coll-1",
+									CollectionName: "Blog",
+									Level:          2,
+									Children:       []Article{},
+								},
+							},
+						},
+					},
+				},
+			},
 		},
 	}
 

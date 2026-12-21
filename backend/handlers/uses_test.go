@@ -522,6 +522,11 @@ func TestExtractStackItem(t *testing.T) {
 			md:   "- Go—desc",
 			want: StackItem{Name: "Go", Description: "desc"},
 		},
+		{
+			name: "plain text with spaced em dash",
+			md:   "- Go — язык",
+			want: StackItem{Name: "Go", Description: "язык"},
+		},
 	}
 
 	for _, tt := range tests {

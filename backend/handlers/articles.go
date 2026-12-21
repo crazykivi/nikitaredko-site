@@ -345,8 +345,13 @@ func getExcerpt(content string) string {
 	return content
 }
 
+type articleTreeNode struct {
+	article  Article
+	children []*articleTreeNode
+}
+
 func (h *ArticleHandler) buildArticleTree(docs []OutlineDocument, collectionsMap map[string]OutlineCollection) []Article {
-	articleMap := make(map[string]*Article)
+	nodes := make(map[string]*articleTreeNode)
 	for _, doc := range docs {
 		if h.isHidden(doc) {
 			continue
@@ -356,46 +361,52 @@ func (h *ArticleHandler) buildArticleTree(docs []OutlineDocument, collectionsMap
 			continue
 		}
 		article := h.mapToArticle(doc, coll.Name, 0)
-		articleMap[doc.ID] = &article
+		nodes[doc.ID] = &articleTreeNode{article: article}
 	}
 
 	for _, doc := range docs {
-		article, exists := articleMap[doc.ID]
+		node, exists := nodes[doc.ID]
 		if !exists || doc.ParentDocumentID == nil {
 			continue
 		}
-		if parent, ok := articleMap[*doc.ParentDocumentID]; ok {
-			article.Level = parent.Level + 1
+		if parent, ok := nodes[*doc.ParentDocumentID]; ok {
+			parent.children = append(parent.children, node)
 		}
 	}
 
+	rootArticles := make([]Article, 0, len(nodes))
 	for _, doc := range docs {
-		article, exists := articleMap[doc.ID]
-		if !exists || doc.ParentDocumentID == nil {
-			continue
-		}
-		if parent, ok := articleMap[*doc.ParentDocumentID]; ok {
-			parent.Children = append(parent.Children, *article)
-		}
-	}
-
-	rootArticles := make([]Article, 0, len(articleMap))
-	for _, doc := range docs {
-		article, exists := articleMap[doc.ID]
+		node, exists := nodes[doc.ID]
 		if !exists {
 			continue
 		}
 		if doc.ParentDocumentID == nil {
-			rootArticles = append(rootArticles, *article)
+			rootArticles = append(rootArticles, h.materializeArticleNode(node, 0))
 			continue
 		}
-		if _, parentVisible := articleMap[*doc.ParentDocumentID]; !parentVisible {
-			article.Level = 0
-			rootArticles = append(rootArticles, *article)
+		if _, parentVisible := nodes[*doc.ParentDocumentID]; !parentVisible {
+			rootArticles = append(rootArticles, h.materializeArticleNode(node, 0))
 		}
 	}
 
 	return rootArticles
+}
+
+// materializeArticleNode converts the pointer-based tree into a value-based
+// Article tree, assigning Level by walking down from the root. Each node has
+// at most one parent, so the parent graph is functional: cycles can never
+// reach a root, and recursion terminates.
+func (h *ArticleHandler) materializeArticleNode(node *articleTreeNode, level int) Article {
+	article := node.article
+	article.Level = level
+	if len(node.children) > 0 {
+		children := make([]Article, 0, len(node.children))
+		for _, child := range node.children {
+			children = append(children, h.materializeArticleNode(child, level+1))
+		}
+		article.Children = children
+	}
+	return article
 }
 
 func countAllArticles(articles []Article) int {
@@ -432,6 +443,36 @@ func (h *ArticleHandler) fetchCollectionsMapSafe(depth int) (map[string]OutlineC
 	return h.fetchCollectionsFromAPI(cacheKey)
 }
 
+const (
+	outlineListLimit = 100
+	outlineMaxPages  = 1000
+)
+
+// fetchAllOutlineList fetches every item from an Outline list endpoint,
+// paginating via offset until a short page signals the end. Outline caps
+// limit at 100, so a single request would silently drop older items.
+func fetchAllOutlineList[T any](h *ArticleHandler, endpoint string) ([]T, error) {
+	var all []T
+	offset := 0
+	for page := 0; page < outlineMaxPages; page++ {
+		body := map[string]interface{}{"limit": outlineListLimit, "offset": offset}
+		data, err := h.callOutlineAPI(context.Background(), endpoint, body)
+		if err != nil {
+			return nil, err
+		}
+		var batch []T
+		if err := json.Unmarshal(data, &batch); err != nil {
+			return nil, fmt.Errorf("unmarshal %s: %w", endpoint, err)
+		}
+		all = append(all, batch...)
+		if len(batch) < outlineListLimit {
+			break
+		}
+		offset += outlineListLimit
+	}
+	return all, nil
+}
+
 func (h *ArticleHandler) fetchCollectionsFromAPI(cacheKey string) (map[string]OutlineCollection, error) {
 	result, err, _ := h.sfGroup.Do("fetch_collections", func() (interface{}, error) {
 		if cached, found := h.cache.Get(cacheKey); found {
@@ -442,15 +483,9 @@ func (h *ArticleHandler) fetchCollectionsFromAPI(cacheKey string) (map[string]Ou
 			h.cache.Delete(cacheKey)
 		}
 
-		body := map[string]interface{}{"limit": 100}
-		data, err := h.callOutlineAPI(context.Background(), "/api/collections.list", body)
+		collections, err := fetchAllOutlineList[OutlineCollection](h, "/api/collections.list")
 		if err != nil {
 			return nil, fmt.Errorf("fetch collections from outline: %w", err)
-		}
-
-		var collections []OutlineCollection
-		if err := json.Unmarshal(data, &collections); err != nil {
-			return nil, fmt.Errorf("unmarshal collections: %w", err)
 		}
 
 		m := make(map[string]OutlineCollection, len(collections))
@@ -517,15 +552,9 @@ func (h *ArticleHandler) fetchDocsFromAPI(cacheKey string) ([]OutlineDocument, e
 			h.cache.Delete(cacheKey)
 		}
 
-		body := map[string]interface{}{"limit": 100}
-		data, err := h.callOutlineAPI(context.Background(), "/api/documents.list", body)
+		docs, err := fetchAllOutlineList[OutlineDocument](h, "/api/documents.list")
 		if err != nil {
 			return nil, fmt.Errorf("fetch docs from outline: %w", err)
-		}
-
-		var docs []OutlineDocument
-		if err := json.Unmarshal(data, &docs); err != nil {
-			return nil, fmt.Errorf("unmarshal docs: %w", err)
 		}
 
 		h.cache.Set(cacheKey, docs)
@@ -979,11 +1008,22 @@ func (h *ArticleHandler) GetArticlesFeed(c *gin.Context) {
 	}
 
 	total := len(feedArticles)
+	maxPage := (total + limit - 1) / limit
+	if maxPage < 1 {
+		maxPage = 1
+	}
+	if page > maxPage {
+		c.JSON(http.StatusOK, FeedResponse{
+			Articles: []Article{},
+			Total:    total,
+			Page:     page,
+			Limit:    limit,
+		})
+		return
+	}
+
 	start := (page - 1) * limit
 	end := start + limit
-	if start > total {
-		start = total
-	}
 	if end > total {
 		end = total
 	}
