@@ -755,6 +755,82 @@ func (h *ArticleHandler) canServeDocument(doc OutlineDocument) (bool, string, er
 	return true, coll.Name, nil
 }
 
+// fetchServableDocumentByID загружает документ по ID и проверяет, что он
+// публично отдаваем (не скрыт/не черновик и в разрешённой коллекции).
+// Если документ существует, но не отдаётся публично, возвращается
+// ErrOutlineNotFound — вызывающий трактует это как «не найден» (404).
+func (h *ArticleHandler) fetchServableDocumentByID(ctx context.Context, id string) (OutlineDocument, error) {
+	body := map[string]interface{}{"id": id}
+	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
+	if err != nil {
+		return OutlineDocument{}, fmt.Errorf("fetch document %q: %w", id, err)
+	}
+	var doc OutlineDocument
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return OutlineDocument{}, fmt.Errorf("parse document %q: %w", id, err)
+	}
+	allowed, _, err := h.canServeDocument(doc)
+	if err != nil {
+		return OutlineDocument{}, fmt.Errorf("verify document %q access: %w", id, err)
+	}
+	if !allowed {
+		return OutlineDocument{}, ErrOutlineNotFound
+	}
+	return doc, nil
+}
+
+// findServableDocumentByTitle возвращает самый свежий документ, заголовок
+// которого совпадает (без учёта регистра) с одним из titles и который
+// публично отдаётся. Если подходящего отдаваемого документа нет —
+// ErrOutlineNotFound. Раньше здесь брался первый матч в порядке выдачи и
+// контроль доступа не применялся вовсе.
+func (h *ArticleHandler) findServableDocumentByTitle(titles []string) (OutlineDocument, error) {
+	docs, err := h.fetchAllDocs()
+	if err != nil {
+		return OutlineDocument{}, fmt.Errorf("fetch documents: %w", err)
+	}
+	var best OutlineDocument
+	found := false
+	for _, doc := range docs {
+		if !matchesAnyTitle(doc.Title, titles) {
+			continue
+		}
+		allowed, _, err := h.canServeDocument(doc)
+		if err != nil {
+			return OutlineDocument{}, fmt.Errorf("verify document access: %w", err)
+		}
+		if !allowed {
+			continue
+		}
+		if !found || documentRecencyKey(doc) > documentRecencyKey(best) {
+			best = doc
+			found = true
+		}
+	}
+	if !found {
+		return OutlineDocument{}, ErrOutlineNotFound
+	}
+	return best, nil
+}
+
+func matchesAnyTitle(title string, titles []string) bool {
+	for _, t := range titles {
+		if strings.EqualFold(title, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// documentRecencyKey — ключ для выбора самого свежего документа: updatedAt,
+// если он пуст, то createdAt. ISO-8601 в UTC сравнимы лексикографически.
+func documentRecencyKey(doc OutlineDocument) string {
+	if doc.UpdatedAt != "" {
+		return doc.UpdatedAt
+	}
+	return doc.CreatedAt
+}
+
 func hasTag(tags []string, target string) bool {
 	for _, t := range tags {
 		if t == target {
