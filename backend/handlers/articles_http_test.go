@@ -1252,14 +1252,14 @@ func TestMapToArticle(t *testing.T) {
 	}
 }
 
-func TestFetchAllDocsSafe(t *testing.T) {
+func TestFetchAllDocs(t *testing.T) {
 	doc := OutlineDocument{ID: "d1", Title: "Doc"}
 
 	t.Run("cache hit skips api", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("all_docs_raw", []OutlineDocument{doc})
-		got, err := h.fetchAllDocsSafe(0)
+		got, err := h.fetchAllDocs()
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
@@ -1276,7 +1276,7 @@ func TestFetchAllDocsSafe(t *testing.T) {
 			"/api/documents.list": docsRoute(doc),
 		})
 		h := newHTTPTestHandler(t, mock)
-		got, err := h.fetchAllDocsSafe(0)
+		got, err := h.fetchAllDocs()
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
@@ -1294,7 +1294,7 @@ func TestFetchAllDocsSafe(t *testing.T) {
 		})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("all_docs_raw", "corrupted")
-		got, err := h.fetchAllDocsSafe(0)
+		got, err := h.fetchAllDocs()
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
@@ -1319,38 +1319,20 @@ func TestFetchAllDocsSafe(t *testing.T) {
 		})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("all_docs_raw", "corrupted")
-		if _, err := h.fetchAllDocsSafe(0); err == nil {
+		if _, err := h.fetchAllDocs(); err == nil {
 			t.Fatal("expected error")
-		}
-	})
-
-	t.Run("deep recursion bypasses retries", func(t *testing.T) {
-		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.list": docsRoute(doc),
-		})
-		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("all_docs_raw", "corrupted")
-		got, err := h.fetchAllDocsSafe(maxCacheCorruptionRetries + 5)
-		if err != nil {
-			t.Fatalf("err = %v", err)
-		}
-		if len(got) != 1 {
-			t.Errorf("got = %+v", got)
-		}
-		if mock.count("/api/documents.list") != 1 {
-			t.Errorf("calls = %d, want 1", mock.count("/api/documents.list"))
 		}
 	})
 }
 
-func TestFetchCollectionsMapSafe(t *testing.T) {
+func TestFetchCollectionsMap(t *testing.T) {
 	coll := OutlineCollection{ID: "c1", Name: "Blog"}
 
 	t.Run("cache hit skips api", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("collections_map_raw", map[string]OutlineCollection{"c1": coll})
-		got, err := h.fetchCollectionsMapSafe(0)
+		got, err := h.fetchCollectionsMap()
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
@@ -1367,7 +1349,7 @@ func TestFetchCollectionsMapSafe(t *testing.T) {
 			"/api/collections.list": collectionsRoute(coll),
 		})
 		h := newHTTPTestHandler(t, mock)
-		got, err := h.fetchCollectionsMapSafe(0)
+		got, err := h.fetchCollectionsMap()
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
@@ -1385,7 +1367,7 @@ func TestFetchCollectionsMapSafe(t *testing.T) {
 		})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("collections_map_raw", "corrupted")
-		got, err := h.fetchCollectionsMapSafe(0)
+		got, err := h.fetchCollectionsMap()
 		if err != nil {
 			t.Fatalf("err = %v", err)
 		}
@@ -1410,26 +1392,8 @@ func TestFetchCollectionsMapSafe(t *testing.T) {
 		})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("collections_map_raw", "corrupted")
-		if _, err := h.fetchCollectionsMapSafe(0); err == nil {
+		if _, err := h.fetchCollectionsMap(); err == nil {
 			t.Fatal("expected error")
-		}
-	})
-
-	t.Run("deep recursion bypasses retries", func(t *testing.T) {
-		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/collections.list": collectionsRoute(coll),
-		})
-		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("collections_map_raw", "corrupted")
-		got, err := h.fetchCollectionsMapSafe(maxCacheCorruptionRetries + 5)
-		if err != nil {
-			t.Fatalf("err = %v", err)
-		}
-		if len(got) != 1 {
-			t.Errorf("got = %+v", got)
-		}
-		if mock.count("/api/collections.list") != 1 {
-			t.Errorf("calls = %d, want 1", mock.count("/api/collections.list"))
 		}
 	})
 }

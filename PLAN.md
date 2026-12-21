@@ -6,30 +6,48 @@
 **Не трогать:** webhook (HMAC + constant-time + replay-окно + fail-closed + лимит тела), security headers,
 singleflight в docs/collections/OG — всё это уже хорошо.
 
+## Текущий статус
+
+- ✅ **PR 1 — P0 бэкенд**: готово, ветка `fix/backend-p0-bugs` (коммит `29b9573`), `go test ./...` и `go vet ./...` pass.
+  Исправлено: переполнение пагинации фида, потеря внуков в дереве статей, UTF-8 em dash, пагинация Outline,
+  access-логи в проде, compose PORT-ловушка. В прод-`.env` выставить `TRUSTED_PROXIES=172.16.0.0/12` (или `network_mode: host`).
+- ✅ **Лайтбокс + ленивая загрузка картинок статей**: смержено в `main` (PR #126, тег v0.9.0).
+- ✅ **PR 2 — Надёжность бэкенда (cachedFetch + consistency)**: готово, ветка `fix/backend-reliability`.
+  Дженерик `cachedFetch[T]` (кэш + singleflight + stale-fallback) заменил ~250 строк дублируемого
+  cache+singleflight+corruption-retry в articles (`fetchCollectionsMap`/`fetchAllDocs`/`getSearchIndex`/`getPublicArticles`)
+  и добавил singleflight + stale-fallback в about/uses. `GetPublicArticle` возвращает копию вместо указателя
+  в кэшируемый слайс. `go test ./...` и `go vet ./...` pass.
+- ✅ **Контроль доступа about/uses**: готово, ветка `fix/backend-access-control` (стек на `fix/backend-reliability`).
+  `loadAbout`/`loadUses` теперь проходят через `canServeDocument` (скрытые/черновики/не-в-allowlist → 404), по заголовку
+  берётся самый свежий документ (updatedAt, fallback createdAt), ошибки обёрнуты `%w`, клиенту уходит generic-сообщение
+  (502 вместо 500/утечки внутренних ошибок), ошибка unmarshal больше не глотается в 404. `go test ./...` и `go vet ./...` pass.
+- ⏭️ **Следующая задача — остаток бэкенд-надёжности** (stale-eviction, GetArticle singleflight, таймауты http.Server,
+  soft-404, cache-политики, attachments), затем PR 3 — распил файлов.
+
 ---
 
-## PR 1 — P0: реальные баги бэкенда + эксплуатационные грабли
+## PR 1 — P0: реальные баги бэкенда + эксплуатационные грабли ✅ ГОТОВО
 
-- [ ] **Паника в пагинации фида** (`handlers/articles.go`, `GetArticlesFeed`): `page=MaxInt64` → `(page-1)*limit`
+- [x] **Паника в пагинации фида** (`handlers/articles.go`, `GetArticlesFeed`): `page=MaxInt64` → `(page-1)*limit`
       переполняет int64 → отрицательный срез → паника → 500. Фикс: после получения `total` вычислить `maxPage`,
       при `page > maxPage` вернуть пустую страницу (сохранить семантику «страница за концом → пусто», как в тестах).
-- [ ] **Потеря внуков в дереве статей** (`handlers/articles.go`, `buildArticleTree`): `append(parent.Children, *article)`
+- [x] **Потеря внуков в дереве статей** (`handlers/articles.go`, `buildArticleTree`): `append(parent.Children, *article)`
       копирует заголовок слайса Children (len=0) → внуки глубже 2 уровней теряются; Level считается в порядке docs
       (ребёнок раньше родителя → неверный уровень). Фикс: строить дерево на `map[string]*node`, цеплять детей указателями,
       материализовать рекурсивно в конце, Level — по глубине от корня.
-- [ ] **UTF-8 баг в `extractStackItem`** (`handlers/about.go`): у сепаратора `" — "` захардкожен `len: 3`, а в байтах 5 →
+- [x] **UTF-8 баг в `extractStackItem`** (`handlers/about.go`): у сепаратора `" — "` захардкожен `len: 3`, а в байтах 5 →
       `txt[idx+3:]` режет посреди руны → Description начинается с `0x94` → невалидный JSON. Фикс: убрать поле `len`,
       резать `txt[idx+len(sep):]`.
-- [ ] **Outline без пагинации** (`handlers/articles.go`, `fetchCollectionsFromAPI` / `fetchDocsFromAPI`): один вызов
+- [x] **Outline без пагинации** (`handlers/articles.go`, `fetchCollectionsFromAPI` / `fetchDocsFromAPI`): один вызов
       `limit: 100` без offset-цикла → при >100 статей старые молча исчезают из выдачи/RSS/sitemap. Фикс: цикл
       `offset += limit`, пока не вернулось меньше limit (+ защита от бесконечного цикла). Проверено по исходникам
       Outline: API отдаёт `{ok, data, pagination}`, поддерживает `offset`, `maxLimit=100`.
-- [ ] **Логи в проде** (`main.go`, `loadConfig`): `gin.DefaultWriter = io.Discard` при release → access-логов нет.
+- [x] **Логи в проде** (`main.go`, `loadConfig`): `gin.DefaultWriter = io.Discard` при release → access-логов нет.
       Фикс: убрать Discard (логи в stdout).
-- [ ] **compose PORT-ловушка** (`docker-compose.yml`): `ports: "${PORT:-8080}:8080"` + `env_file` пробрасывает PORT
+- [x] **compose PORT-ловушка** (`docker-compose.yml`): `ports: "${PORT:-8080}:8080"` + `env_file` пробрасывает PORT
       внутрь → при PORT≠8080 сервер слушает новый порт, а маппинг смотрит в 8080 → connection refused.
       Фикс: `ports: "${PORT:-8080}:${PORT:-8080}"`.
-- [ ] **TRUSTED_PROXIES** (эксплуатация): в проде за docker-bridge nginx → контейнер видит source IP `172.x.0.1`,
+- [x] **TRUSTED_PROXIES** (эксплуатация): в проде за docker-bridge nginx → контейнер видит source IP `172.x.0.1`,
       gin не доверяет прокси → `ClientIP()` один для всех → весь сайт делит бакет rate-limit. Действие: в прод `.env`
       проставить `TRUSTED_PROXIES=172.16.0.0/12` (или `network_mode: host`). Код уже читает переменную — правка в конфиге.
 
@@ -38,16 +56,20 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 
 ## PR 2 — Надёжность бэкенда (cachedFetch + consistency)
 
-- [ ] Дженерик `cachedFetch[T any](c *cache.Cache, sf *singleflight.Group, key string, load func() (T, error)) (T, error)`
+> ✅ Этот PR: дженерик `cachedFetch[T]` для articles + about/uses и копия в `GetPublicArticle`. Остальные пункты
+> секции — follow-up PR'ы.
+
+- [x] Дженерик `cachedFetch[T any](c *cache.Cache, sf *singleflight.Group, key string, load func() (T, error)) (T, error)`
       вместо ~250 строк дублируемого cache+singleflight+corruption-retry (`fetchCollectionsMapSafe`, `fetchAllDocsSafe`,
-      `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses/RSS/sitemap). Stale-fallback
-      приезжает бесплатно в about/uses/RSS.
+      `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses). Stale-fallback приезжает бесплатно
+      в about/uses. _RSS/sitemap — отдельный follow-up (связка baseURL с кэш-ключом)._
 - [ ] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
-- [ ] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
+- [x] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
       берётся первый матч, а не самый свежий); `%w` в ошибках; не отдавать `err.Error()` клиенту; глотание ошибки
-      unmarshal → 404 вместо 502; singleflight + stale-fallback.
+      unmarshal → 404 вместо 502; singleflight + stale-fallback. _Сделано в `fix/backend-access-control`: хелперы
+      `fetchServableDocumentByID`/`findServableDocumentByTitle` + `canServeDocument`; 502 + generic-сообщение + лог причины._
 - [ ] `GetArticle` без singleflight (stale есть, sf нет) → N параллельных походов в Outline под нагрузкой.
-- [ ] `GetPublicArticle` возвращает `&articles[i]` — указатель в кэшируемый слайс → гонка при мутации. Возвращать копию.
+- [x] `GetPublicArticle` возвращает `&articles[i]` — указатель в кэшируемый слайс → гонка при мутации. Возвращать копию.
 - [ ] `callOutlineAPI`: `io.ReadAll` без лимита тела; любой 404 (включая опечатку в `OUTLINE_API_URL`) маскируется под
       «статья не найдена».
 - [ ] `http.Server` без таймаутов (`main.go`): Slowloris (gosec G112). Добавить ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout.
@@ -84,6 +106,8 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 Опционально (отдельная заявка): `internal/outline`, `internal/content`, `internal/render` — правильные границы, тонкие handlers.
 
 ## PR 4 — Фронтенд
+
+> ✅ Лайтбокс и ленивая загрузка картинок уже смержены (PR #126). Ниже — оставшиеся фронтовые баги.
 
 - [ ] `return_url_articles` читается, но нигде не пишется (`ArticleView.goBack`) → «Назад к статьям» всегда на `/articles`.
       Хуже: watch'еры `ArticlesView` в keep-alive срабатывают при деактивации → возврат сбрасывает список на стр. 1,

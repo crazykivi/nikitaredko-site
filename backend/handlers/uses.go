@@ -9,11 +9,11 @@ import (
 	"os"
 	"strings"
 
-	json "github.com/goccy/go-json"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/text"
+	"golang.org/x/sync/singleflight"
 
 	"nikitaredko-backend/cache"
 
@@ -41,6 +41,7 @@ type UsesResponse struct {
 type UsesHandler struct {
 	articleHandler *ArticleHandler
 	cache          *cache.Cache
+	sfGroup        singleflight.Group
 }
 
 func NewUsesHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) *UsesHandler {
@@ -53,63 +54,35 @@ func NewUsesHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) *
 var errUsesNotFound = errors.New("Uses page not found in Outline")
 
 func (h *UsesHandler) loadUses(ctx context.Context) (UsesResponse, error) {
-	cacheKey := "uses_page"
-	if cached, found := h.cache.Get(cacheKey); found {
-		if response, ok := cached.(UsesResponse); ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			return response, nil
-		}
-		h.cache.Delete(cacheKey)
-	}
-	log.Printf("[Cache] MISS: %s", cacheKey)
-
-	usesDocID := os.Getenv("USES_DOCUMENT_ID")
-
-	var content string
-	var updatedAt string
-
-	if usesDocID != "" {
-		body := map[string]interface{}{"id": usesDocID}
-		data, err := h.articleHandler.callOutlineAPI(ctx, "/api/documents.info", body)
-		if err != nil {
-			return UsesResponse{}, errors.New("failed to fetch uses document")
-		}
+	return cachedFetch(h.cache, &h.sfGroup, "uses_page", func() (UsesResponse, error) {
 		var doc OutlineDocument
-		if err := json.Unmarshal(data, &doc); err == nil {
-			content = doc.Text
-			if content == "" {
-				content = doc.Content
-			}
-			updatedAt = doc.UpdatedAt
+		var err error
+
+		if usesDocID := os.Getenv("USES_DOCUMENT_ID"); usesDocID != "" {
+			doc, err = h.articleHandler.fetchServableDocumentByID(ctx, usesDocID)
+		} else {
+			doc, err = h.articleHandler.findServableDocumentByTitle([]string{"Uses", "Setup"})
 		}
-	} else {
-		docs, err := h.articleHandler.fetchAllDocs()
 		if err != nil {
-			return UsesResponse{}, errors.New("failed to fetch documents")
-		}
-		for _, doc := range docs {
-			if strings.EqualFold(doc.Title, "Uses") || strings.EqualFold(doc.Title, "Setup") {
-				content = doc.Text
-				if content == "" {
-					content = doc.Content
-				}
-				updatedAt = doc.UpdatedAt
-				break
+			if errors.Is(err, ErrOutlineNotFound) {
+				return UsesResponse{}, errUsesNotFound
 			}
+			return UsesResponse{}, err
 		}
-	}
 
-	if content == "" {
-		return UsesResponse{}, errUsesNotFound
-	}
+		content := doc.Text
+		if content == "" {
+			content = doc.Content
+		}
+		if content == "" {
+			return UsesResponse{}, errUsesNotFound
+		}
 
-	response := UsesResponse{
-		Categories:  parseUsesMarkdown(content),
-		LastUpdated: updatedAt,
-	}
-
-	h.cache.Set(cacheKey, response)
-	return response, nil
+		return UsesResponse{
+			Categories:  parseUsesMarkdown(content),
+			LastUpdated: doc.UpdatedAt,
+		}, nil
+	})
 }
 
 func (h *UsesHandler) GetUses(c *gin.Context) {
@@ -119,7 +92,8 @@ func (h *UsesHandler) GetUses(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Printf("[Uses] load failed: %v", err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to load uses page"})
 		return
 	}
 	c.JSON(http.StatusOK, response)

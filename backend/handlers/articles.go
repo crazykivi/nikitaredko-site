@@ -33,7 +33,6 @@ import (
 var ErrOutlineNotFound = errors.New("outline resource not found")
 var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
 
-const maxCacheCorruptionRetries = 2
 const attachmentCacheControl = "public, max-age=3600"
 
 // defaultImageMaxWidth — максимальная ширина проксируемых изображений.
@@ -69,6 +68,60 @@ func staleFallback[T any](c *cache.Cache, key string) (T, bool) {
 		return zero, false
 	}
 	return typed, true
+}
+
+// cachedFetch — единая обёртка «кэш + singleflight + stale-fallback» для
+// загрузки типизированных значений из Outline. Заменяет дублирующиеся блоки
+// cache+singleflight+corruption-retry:
+//   - попадание в кэш с верным типом возвращается сразу;
+//   - повреждённое значение (неверный тип) удаляется и перезагружается один
+//     раз внутри singleflight — рекурсия corruption-retries не нужна;
+//   - параллельные промахи сворачиваются в один запрос к источнику;
+//   - при ошибке загрузки отдаётся последняя удачная копия из stale-кэша.
+func cachedFetch[T any](c *cache.Cache, sf *singleflight.Group, key string, load func() (T, error)) (T, error) {
+	var zero T
+
+	if cached, found := c.Get(key); found {
+		if typed, ok := cached.(T); ok {
+			log.Printf("[Cache] HIT: %s", key)
+			return typed, nil
+		}
+		log.Printf("[Cache] CORRUPTED: %s (type %T), refetching", key, cached)
+		c.Delete(key)
+	} else {
+		log.Printf("[Cache] MISS: %s", key)
+	}
+
+	result, err, _ := sf.Do(key, func() (interface{}, error) {
+		if cached, found := c.Get(key); found {
+			if typed, ok := cached.(T); ok {
+				log.Printf("[Cache] HIT (double-check): %s", key)
+				return typed, nil
+			}
+			c.Delete(key)
+		}
+		v, err := load()
+		if err != nil {
+			return nil, err
+		}
+		c.Set(key, v)
+		c.SetStale(key, v)
+		log.Printf("[Cache] SET: %s", key)
+		return v, nil
+	})
+	if err != nil {
+		if stale, ok := staleFallback[T](c, key); ok {
+			log.Printf("[Cache] STALE fallback: %s (source unavailable)", key)
+			return stale, nil
+		}
+		return zero, err
+	}
+
+	typed, ok := result.(T)
+	if !ok {
+		return zero, fmt.Errorf("unexpected type from singleflight: %T", result)
+	}
+	return typed, nil
 }
 
 type ArticleHandler struct {
@@ -418,29 +471,18 @@ func countAllArticles(articles []Article) int {
 }
 
 func (h *ArticleHandler) fetchCollectionsMap() (map[string]OutlineCollection, error) {
-	return h.fetchCollectionsMapSafe(0)
-}
+	return cachedFetch(h.cache, &h.sfGroup, "collections_map_raw", func() (map[string]OutlineCollection, error) {
+		collections, err := fetchAllOutlineList[OutlineCollection](h, "/api/collections.list")
+		if err != nil {
+			return nil, fmt.Errorf("fetch collections from outline: %w", err)
+		}
 
-func (h *ArticleHandler) fetchCollectionsMapSafe(depth int) (map[string]OutlineCollection, error) {
-	cacheKey := "collections_map_raw"
-	if cached, found := h.cache.Get(cacheKey); found {
-		m, ok := cached.(map[string]OutlineCollection)
-		if ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			return m, nil
+		m := make(map[string]OutlineCollection, len(collections))
+		for _, c := range collections {
+			m[c.ID] = c
 		}
-		h.cache.Delete(cacheKey)
-		if depth < maxCacheCorruptionRetries {
-			log.Printf("[Cache] CORRUPTED: %s (type %T), retry %d/%d",
-				cacheKey, cached, depth+1, maxCacheCorruptionRetries)
-			return h.fetchCollectionsMapSafe(depth + 1)
-		}
-		log.Printf("[Cache] CORRUPTED: %s after %d retries, bypassing cache",
-			cacheKey, maxCacheCorruptionRetries)
-		return h.fetchCollectionsFromAPI(cacheKey)
-	}
-	log.Printf("[Cache] MISS: %s", cacheKey)
-	return h.fetchCollectionsFromAPI(cacheKey)
+		return m, nil
+	})
 }
 
 const (
@@ -473,108 +515,14 @@ func fetchAllOutlineList[T any](h *ArticleHandler, endpoint string) ([]T, error)
 	return all, nil
 }
 
-func (h *ArticleHandler) fetchCollectionsFromAPI(cacheKey string) (map[string]OutlineCollection, error) {
-	result, err, _ := h.sfGroup.Do("fetch_collections", func() (interface{}, error) {
-		if cached, found := h.cache.Get(cacheKey); found {
-			if m, ok := cached.(map[string]OutlineCollection); ok {
-				log.Printf("[Cache] HIT (double-check): %s", cacheKey)
-				return m, nil
-			}
-			h.cache.Delete(cacheKey)
-		}
-
-		collections, err := fetchAllOutlineList[OutlineCollection](h, "/api/collections.list")
-		if err != nil {
-			return nil, fmt.Errorf("fetch collections from outline: %w", err)
-		}
-
-		m := make(map[string]OutlineCollection, len(collections))
-		for _, c := range collections {
-			m[c.ID] = c
-		}
-
-		h.cache.Set(cacheKey, m)
-		h.cache.SetStale(cacheKey, m)
-		log.Printf("[Cache] SET: %s (%d items)", cacheKey, len(m))
-		return m, nil
-	})
-
-	if err != nil {
-		if m, ok := staleFallback[map[string]OutlineCollection](h.cache, cacheKey); ok {
-			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
-			return m, nil
-		}
-		return nil, err
-	}
-
-	m, ok := result.(map[string]OutlineCollection)
-	if !ok {
-		return nil, fmt.Errorf("unexpected type from singleflight: %T", result)
-	}
-	return m, nil
-}
-
 func (h *ArticleHandler) fetchAllDocs() ([]OutlineDocument, error) {
-	return h.fetchAllDocsSafe(0)
-}
-
-func (h *ArticleHandler) fetchAllDocsSafe(depth int) ([]OutlineDocument, error) {
-	cacheKey := "all_docs_raw"
-	if cached, found := h.cache.Get(cacheKey); found {
-		docs, ok := cached.([]OutlineDocument)
-		if ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			return docs, nil
-		}
-
-		h.cache.Delete(cacheKey)
-		if depth < maxCacheCorruptionRetries {
-			log.Printf("[Cache] CORRUPTED: %s (type %T), retry %d/%d",
-				cacheKey, cached, depth+1, maxCacheCorruptionRetries)
-			return h.fetchAllDocsSafe(depth + 1)
-		}
-		log.Printf("[Cache] CORRUPTED: %s after %d retries, bypassing cache",
-			cacheKey, maxCacheCorruptionRetries)
-		return h.fetchDocsFromAPI(cacheKey)
-	}
-
-	log.Printf("[Cache] MISS: %s", cacheKey)
-	return h.fetchDocsFromAPI(cacheKey)
-}
-
-func (h *ArticleHandler) fetchDocsFromAPI(cacheKey string) ([]OutlineDocument, error) {
-	result, err, _ := h.sfGroup.Do("fetch_docs", func() (interface{}, error) {
-		if cached, found := h.cache.Get(cacheKey); found {
-			if docs, ok := cached.([]OutlineDocument); ok {
-				log.Printf("[Cache] HIT (double-check): %s", cacheKey)
-				return docs, nil
-			}
-			h.cache.Delete(cacheKey)
-		}
-
+	return cachedFetch(h.cache, &h.sfGroup, "all_docs_raw", func() ([]OutlineDocument, error) {
 		docs, err := fetchAllOutlineList[OutlineDocument](h, "/api/documents.list")
 		if err != nil {
 			return nil, fmt.Errorf("fetch docs from outline: %w", err)
 		}
-
-		h.cache.Set(cacheKey, docs)
-		h.cache.SetStale(cacheKey, docs)
-		log.Printf("[Cache] SET: %s (%d items)", cacheKey, len(docs))
 		return docs, nil
 	})
-
-	if err != nil {
-		if docs, ok := staleFallback[[]OutlineDocument](h.cache, cacheKey); ok {
-			log.Printf("[Cache] STALE fallback: %s (outline unavailable)", cacheKey)
-			return docs, nil
-		}
-		return nil, err
-	}
-	docs, ok := result.([]OutlineDocument)
-	if !ok {
-		return nil, fmt.Errorf("unexpected type from singleflight: %T", result)
-	}
-	return docs, nil
 }
 
 func (h *ArticleHandler) ListCollections(c *gin.Context) {
@@ -807,6 +755,82 @@ func (h *ArticleHandler) canServeDocument(doc OutlineDocument) (bool, string, er
 	return true, coll.Name, nil
 }
 
+// fetchServableDocumentByID загружает документ по ID и проверяет, что он
+// публично отдаваем (не скрыт/не черновик и в разрешённой коллекции).
+// Если документ существует, но не отдаётся публично, возвращается
+// ErrOutlineNotFound — вызывающий трактует это как «не найден» (404).
+func (h *ArticleHandler) fetchServableDocumentByID(ctx context.Context, id string) (OutlineDocument, error) {
+	body := map[string]interface{}{"id": id}
+	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
+	if err != nil {
+		return OutlineDocument{}, fmt.Errorf("fetch document %q: %w", id, err)
+	}
+	var doc OutlineDocument
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return OutlineDocument{}, fmt.Errorf("parse document %q: %w", id, err)
+	}
+	allowed, _, err := h.canServeDocument(doc)
+	if err != nil {
+		return OutlineDocument{}, fmt.Errorf("verify document %q access: %w", id, err)
+	}
+	if !allowed {
+		return OutlineDocument{}, ErrOutlineNotFound
+	}
+	return doc, nil
+}
+
+// findServableDocumentByTitle возвращает самый свежий документ, заголовок
+// которого совпадает (без учёта регистра) с одним из titles и который
+// публично отдаётся. Если подходящего отдаваемого документа нет —
+// ErrOutlineNotFound. Раньше здесь брался первый матч в порядке выдачи и
+// контроль доступа не применялся вовсе.
+func (h *ArticleHandler) findServableDocumentByTitle(titles []string) (OutlineDocument, error) {
+	docs, err := h.fetchAllDocs()
+	if err != nil {
+		return OutlineDocument{}, fmt.Errorf("fetch documents: %w", err)
+	}
+	var best OutlineDocument
+	found := false
+	for _, doc := range docs {
+		if !matchesAnyTitle(doc.Title, titles) {
+			continue
+		}
+		allowed, _, err := h.canServeDocument(doc)
+		if err != nil {
+			return OutlineDocument{}, fmt.Errorf("verify document access: %w", err)
+		}
+		if !allowed {
+			continue
+		}
+		if !found || documentRecencyKey(doc) > documentRecencyKey(best) {
+			best = doc
+			found = true
+		}
+	}
+	if !found {
+		return OutlineDocument{}, ErrOutlineNotFound
+	}
+	return best, nil
+}
+
+func matchesAnyTitle(title string, titles []string) bool {
+	for _, t := range titles {
+		if strings.EqualFold(title, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// documentRecencyKey — ключ для выбора самого свежего документа: updatedAt,
+// если он пуст, то createdAt. ISO-8601 в UTC сравнимы лексикографически.
+func documentRecencyKey(doc OutlineDocument) string {
+	if doc.UpdatedAt != "" {
+		return doc.UpdatedAt
+	}
+	return doc.CreatedAt
+}
+
 func hasTag(tags []string, target string) bool {
 	for _, t := range tags {
 		if t == target {
@@ -827,24 +851,7 @@ type searchEntry struct {
 // getSearchIndex возвращает нормализованный поисковый индекс, кэшируемый
 // под ключом "search_index". Индекс строится один раз из getPublicArticles.
 func (h *ArticleHandler) getSearchIndex() ([]searchEntry, error) {
-	cacheKey := "search_index"
-	if cached, found := h.cache.Get(cacheKey); found {
-		if idx, ok := cached.([]searchEntry); ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			return idx, nil
-		}
-		log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
-		h.cache.Delete(cacheKey)
-	}
-
-	result, err, _ := h.sfGroup.Do("search_index", func() (interface{}, error) {
-		if cached, found := h.cache.Get(cacheKey); found {
-			if idx, ok := cached.([]searchEntry); ok {
-				return idx, nil
-			}
-			h.cache.Delete(cacheKey)
-		}
-
+	return cachedFetch(h.cache, &h.sfGroup, "search_index", func() ([]searchEntry, error) {
 		articles, err := h.getPublicArticles()
 		if err != nil {
 			return nil, err
@@ -858,20 +865,8 @@ func (h *ArticleHandler) getSearchIndex() ([]searchEntry, error) {
 				lowerContent: strings.ToLower(art.Content),
 			})
 		}
-
-		h.cache.Set(cacheKey, idx)
-		log.Printf("[Cache] SET: %s (%d entries)", cacheKey, len(idx))
 		return idx, nil
 	})
-
-	if err != nil {
-		return nil, err
-	}
-	idx, ok := result.([]searchEntry)
-	if !ok {
-		return nil, fmt.Errorf("unexpected type from singleflight in getSearchIndex: %T", result)
-	}
-	return idx, nil
 }
 
 func (h *ArticleHandler) SearchArticles(c *gin.Context) {
@@ -922,23 +917,7 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 }
 
 func (h *ArticleHandler) getPublicArticles() ([]Article, error) {
-	cacheKey := "public_articles_processed"
-	if cached, found := h.cache.Get(cacheKey); found {
-		if articles, ok := cached.([]Article); ok {
-			return articles, nil
-		}
-		log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
-		h.cache.Delete(cacheKey)
-	}
-
-	result, err, _ := h.sfGroup.Do("public_articles", func() (interface{}, error) {
-		if cached, found := h.cache.Get(cacheKey); found {
-			if articles, ok := cached.([]Article); ok {
-				return articles, nil
-			}
-			h.cache.Delete(cacheKey)
-		}
-
+	return cachedFetch(h.cache, &h.sfGroup, "public_articles_processed", func() ([]Article, error) {
 		collectionsMap, err := h.fetchCollectionsMap()
 		if err != nil {
 			return nil, err
@@ -964,19 +943,8 @@ func (h *ArticleHandler) getPublicArticles() ([]Article, error) {
 			return articles[i].CreatedAt > articles[j].CreatedAt
 		})
 
-		h.cache.Set(cacheKey, articles)
 		return articles, nil
 	})
-
-	if err != nil {
-		return nil, err
-	}
-	articles, ok := result.([]Article)
-	if !ok {
-		return nil, fmt.Errorf("unexpected type from singleflight in getPublicArticles: %T", result)
-	}
-
-	return articles, nil
 }
 
 func (h *ArticleHandler) GetArticlesFeed(c *gin.Context) {
@@ -1249,7 +1217,8 @@ func (h *ArticleHandler) GetPublicArticle(id string) (*Article, bool) {
 	}
 	for i := range articles {
 		if articles[i].ID == id {
-			return &articles[i], true
+			article := articles[i]
+			return &article, true
 		}
 	}
 	return nil, false
