@@ -17,8 +17,12 @@ singleflight в docs/collections/OG — всё это уже хорошо.
   cache+singleflight+corruption-retry в articles (`fetchCollectionsMap`/`fetchAllDocs`/`getSearchIndex`/`getPublicArticles`)
   и добавил singleflight + stale-fallback в about/uses. `GetPublicArticle` возвращает копию вместо указателя
   в кэшируемый слайс. `go test ./...` и `go vet ./...` pass.
-- ⏭️ **Следующая задача — остаток бэкенд-надёжности** (stale-eviction, контроль доступа about/uses, GetArticle
-  singleflight, таймауты http.Server, soft-404, cache-политики, attachments), затем PR 3 — распил файлов.
+- ✅ **Контроль доступа about/uses**: готово, ветка `fix/backend-access-control` (стек на `fix/backend-reliability`).
+  `loadAbout`/`loadUses` теперь проходят через `canServeDocument` (скрытые/черновики/не-в-allowlist → 404), по заголовку
+  берётся самый свежий документ (updatedAt, fallback createdAt), ошибки обёрнуты `%w`, клиенту уходит generic-сообщение
+  (502 вместо 500/утечки внутренних ошибок), ошибка unmarshal больше не глотается в 404. `go test ./...` и `go vet ./...` pass.
+- ⏭️ **Следующая задача — остаток бэкенд-надёжности** (stale-eviction, GetArticle singleflight, таймауты http.Server,
+  soft-404, cache-политики, attachments), затем PR 3 — распил файлов.
 
 ---
 
@@ -60,9 +64,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses). Stale-fallback приезжает бесплатно
       в about/uses. _RSS/sitemap — отдельный follow-up (связка baseURL с кэш-ключом)._
 - [ ] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
-- [ ] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
+- [x] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
       берётся первый матч, а не самый свежий); `%w` в ошибках; не отдавать `err.Error()` клиенту; глотание ошибки
-      unmarshal → 404 вместо 502; singleflight + stale-fallback.
+      unmarshal → 404 вместо 502; singleflight + stale-fallback. _Сделано в `fix/backend-access-control`: хелперы
+      `fetchServableDocumentByID`/`findServableDocumentByTitle` + `canServeDocument`; 502 + generic-сообщение + лог причины._
 - [ ] `GetArticle` без singleflight (stale есть, sf нет) → N параллельных походов в Outline под нагрузкой.
 - [x] `GetPublicArticle` возвращает `&articles[i]` — указатель в кэшируемый слайс → гонка при мутации. Возвращать копию.
 - [ ] `callOutlineAPI`: `io.ReadAll` без лимита тела; любой 404 (включая опечатку в `OUTLINE_API_URL`) маскируется под
