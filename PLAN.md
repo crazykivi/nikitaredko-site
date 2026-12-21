@@ -1,0 +1,156 @@
+# План работ по сайту (nikitaredko-site)
+
+План разбит на батчи. Каждый батч = отдельная ветка → коммит → пуш → PR.
+Формат PR — на русском (см. пример в истории). Коммиты — conventional commits на английском.
+
+**Не трогать:** webhook (HMAC + constant-time + replay-окно + fail-closed + лимит тела), security headers,
+singleflight в docs/collections/OG — всё это уже хорошо.
+
+---
+
+## PR 1 — P0: реальные баги бэкенда + эксплуатационные грабли
+
+- [ ] **Паника в пагинации фида** (`handlers/articles.go`, `GetArticlesFeed`): `page=MaxInt64` → `(page-1)*limit`
+      переполняет int64 → отрицательный срез → паника → 500. Фикс: после получения `total` вычислить `maxPage`,
+      при `page > maxPage` вернуть пустую страницу (сохранить семантику «страница за концом → пусто», как в тестах).
+- [ ] **Потеря внуков в дереве статей** (`handlers/articles.go`, `buildArticleTree`): `append(parent.Children, *article)`
+      копирует заголовок слайса Children (len=0) → внуки глубже 2 уровней теряются; Level считается в порядке docs
+      (ребёнок раньше родителя → неверный уровень). Фикс: строить дерево на `map[string]*node`, цеплять детей указателями,
+      материализовать рекурсивно в конце, Level — по глубине от корня.
+- [ ] **UTF-8 баг в `extractStackItem`** (`handlers/about.go`): у сепаратора `" — "` захардкожен `len: 3`, а в байтах 5 →
+      `txt[idx+3:]` режет посреди руны → Description начинается с `0x94` → невалидный JSON. Фикс: убрать поле `len`,
+      резать `txt[idx+len(sep):]`.
+- [ ] **Outline без пагинации** (`handlers/articles.go`, `fetchCollectionsFromAPI` / `fetchDocsFromAPI`): один вызов
+      `limit: 100` без offset-цикла → при >100 статей старые молча исчезают из выдачи/RSS/sitemap. Фикс: цикл
+      `offset += limit`, пока не вернулось меньше limit (+ защита от бесконечного цикла). Проверено по исходникам
+      Outline: API отдаёт `{ok, data, pagination}`, поддерживает `offset`, `maxLimit=100`.
+- [ ] **Логи в проде** (`main.go`, `loadConfig`): `gin.DefaultWriter = io.Discard` при release → access-логов нет.
+      Фикс: убрать Discard (логи в stdout).
+- [ ] **compose PORT-ловушка** (`docker-compose.yml`): `ports: "${PORT:-8080}:8080"` + `env_file` пробрасывает PORT
+      внутрь → при PORT≠8080 сервер слушает новый порт, а маппинг смотрит в 8080 → connection refused.
+      Фикс: `ports: "${PORT:-8080}:${PORT:-8080}"`.
+- [ ] **TRUSTED_PROXIES** (эксплуатация): в проде за docker-bridge nginx → контейнер видит source IP `172.x.0.1`,
+      gin не доверяет прокси → `ClientIP()` один для всех → весь сайт делит бакет rate-limit. Действие: в прод `.env`
+      проставить `TRUSTED_PROXIES=172.16.0.0/12` (или `network_mode: host`). Код уже читает переменную — правка в конфиге.
+
+Тесты: пагинация (overflow + за концом), дерево (внуки + уровень при ребёнке раньше родителя), em dash (сепаратор
+`" — "` в обычном тексте), пагинация Outline (offset-цикл на mock с учётом offset).
+
+## PR 2 — Надёжность бэкенда (cachedFetch + consistency)
+
+- [ ] Дженерик `cachedFetch[T any](c *cache.Cache, sf *singleflight.Group, key string, load func() (T, error)) (T, error)`
+      вместо ~250 строк дублируемого cache+singleflight+corruption-retry (`fetchCollectionsMapSafe`, `fetchAllDocsSafe`,
+      `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses/RSS/sitemap). Stale-fallback
+      приезжает бесплатно в about/uses/RSS.
+- [ ] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
+- [ ] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
+      берётся первый матч, а не самый свежий); `%w` в ошибках; не отдавать `err.Error()` клиенту; глотание ошибки
+      unmarshal → 404 вместо 502; singleflight + stale-fallback.
+- [ ] `GetArticle` без singleflight (stale есть, sf нет) → N параллельных походов в Outline под нагрузкой.
+- [ ] `GetPublicArticle` возвращает `&articles[i]` — указатель в кэшируемый слайс → гонка при мутации. Возвращать копию.
+- [ ] `callOutlineAPI`: `io.ReadAll` без лимита тела; любой 404 (включая опечатку в `OUTLINE_API_URL`) маскируется под
+      «статья не найдена».
+- [ ] `http.Server` без таймаутов (`main.go`): Slowloris (gosec G112). Добавить ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout.
+- [ ] Soft-404: `NoRoute` — несуществующий файл с точкой → 200 HTML; неизвестный `/api/*` → 200 HTML; неизвестный
+      `/articles/<id>` → 200. Для краулеров soft-404, для lazy-импортов смертельно.
+- [ ] Cache-политики: HTML/prerender без `Cache-Control: no-cache`; хэшированные `/assets` без `immutable`; `sw.js` без
+      `no-cache`; `gin.Static("/assets")` отдаёт directory listing; HEAD только для `/sitemap.xml`.
+- [ ] RSS/sitemap: baseURL из `c.Request.Host` фиксируется на первый запрос (кэш по глобальному ключу). Канонический URL
+      из env (`SITE_URL`) или ключ с хостом. `template.Parse` на каждый промах → `template.Must` на уровне пакета.
+- [ ] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
+      генерации. `parseDateForRSS`/`parseDateForSitemap` — фолбэк на `time.Now()` (фейковая дата).
+- [ ] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
+- [ ] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
+- [ ] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
+- [ ] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
+      запроса/число результатов, псевдотег `title-match` в Tags.
+- [ ] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
+      OOM на маленьком VPS); `413`/`502` вместо `504` за «too large»; теряется upstream `Content-Disposition`;
+      content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ; EXIF orientation при ресайзе.
+
+## PR 3 — Распил раздутых файлов (тот же пакет, без ломки импортов)
+
+Механическая работа, тесты уже есть — страховка хорошая.
+
+| Было | Станет |
+|------|--------|
+| articles.go 1216 | `outline.go` (клиент+fetch), `model.go` (типы+mapToArticle/excerpt/readTime), `tree.go`, `articles_http.go`, `search.go`, `attachments.go` |
+| about.go 541 | `about.go` (HTTP+load), `about_parse.go`, `about_render.go` |
+| uses.go 288 | `uses.go` + `uses_parse.go` + `uses_render.go` |
+| static.go 430 | `seo.go` (regex+inject), `prerender.go` (serve+render) |
+| og.go 341 | `og.go` (HTTP), `og_draw.go` (рисование; фон через `sync.Once`) |
+| main.go ~200 | `config.go` (env/CORS/proxies), `router.go` (роуты+static), `main.go` ~60 строк wiring |
+
+Опционально (отдельная заявка): `internal/outline`, `internal/content`, `internal/render` — правильные границы, тонкие handlers.
+
+## PR 4 — Фронтенд
+
+- [ ] `return_url_articles` читается, но нигде не пишется (`ArticleView.goBack`) → «Назад к статьям» всегда на `/articles`.
+      Хуже: watch'еры `ArticlesView` в keep-alive срабатывают при деактивации → возврат сбрасывает список на стр. 1,
+      `onActivated` восстанавливает скролл старой позиции → restore сломан по построению.
+- [ ] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
+      первая карточка становится «11», номера сдвигаются.
+- [ ] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;
+      компонент переиспользуется, DOM-инъекции не повторяются.
+- [ ] APK сломан: `useServerStatus` пингует относительный `/api/cache/health` (не `API_BASE`) → в WebView вечный баннер;
+      картинки статей с относительными `/api/attachments.redirect` не абсолютизируются через `VITE_API_URL`.
+- [ ] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML
+      вместо JS → dynamic import падает. Фикс: обработка `vite:preloadError` с reload. `dismissUpdate` оставляет на битой версии.
+- [ ] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA
+      (defense-in-depth, рассинхрон static/SPA).
+- [ ] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов
+      дублируется и расходится с `guessStageType`.
+- [ ] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
+- [ ] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
+      canonical = `window.location.href` (тянет query/utm).
+- [ ] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый; CommandPalette ищет только по 20 последним
+      (не через `/articles/search`); `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
+      `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
+
+## PR 5 — SEO и документация
+
+- [ ] `index.html lang="en"` → `ru` (manifest `lang: 'ru'`, JSON-LD `inLanguage: 'ru'`).
+- [ ] Дефолтный `og:image` = `favicon.svg` (SVG не поддерживается соцсетями, не 1200×630). OG-генератор не используется
+      для главной/статических; нет `og:image:width/height`, `og:locale`, `twitter:card` в prerender.
+- [ ] Нет `<link rel="canonical">` в index.html и prerender.
+- [ ] robots.txt: `Allow: /api/cache/health` (служебный эндпоинт открыт краулерам); `Allow: /api/articles/` плодит JSON-дубли.
+- [ ] README: «100% TypeScript» (есть `public/theme-init.js`, `scripts/*.mjs`); «Node.js 20+» (Vite 8 требует 20.19+/22.12+,
+      `engines` не задан); `src/assets/` → реально `src/styles/`; «серверный рендеринг» → prerender-инъекция, не SSR;
+      `npm install` → `npm ci`; **giscus «анонимные читатели могут только реагировать» — неверно** (реации требуют
+      GitHub-логина) — и в README, и в комментарии `ArticleView.vue`.
+- [ ] `.env.example`: `ABOUT_DOCUMENT_ID=00000000-...` — непустой placeholder ломает fallback по заголовку → пусто/закомментировано;
+      `SITE_TITLE/SITE_DESCRIPTION` «используются в SEO-инъекциях» — реально только в RSS; комментарий про проверку
+      уязвимых маршрутов в release — gin этого не делает; дрейф `IMAGE_MAX_WIDTH` между README и `backend/.env.example`;
+      путь `/etc/nikitaredko-site/.env` бэкенд не читает.
+
+## PR 6 — CI/CD и инфраструктура
+
+- [ ] `alpine:3.20` → `3.25` (3.20 EOL с 01.04.2026; **3.21 EOL с 01.11.2026 — не перепрыгивать**).
+- [ ] Dependabot для Dockerfile (экосистема `docker`, без `ignore: semver-major` — мажорные бампы спасают от EOL).
+- [ ] Trivy: сканировать собранный образ + `exit-on-eol`. В `trivy-action@v0.36.0` нет input `exit-on-eol` → через
+      конфиг `.github/trivy.yaml` (`exit-on-eol: 1`). Новый job `image-scan` в `security-scan.yml` (workflow_call —
+      образ начнёт проверяться на PR и перед продом). Пинь экшен по commit SHA (компрометация тегов trivy-action в марте
+      2026 — **проверить через браузер перед действием**).
+- [ ] `.dockerignore` без `.env*` → `COPY . .` тащит локальный `backend/.env` в слои builder-кэша.
+- [ ] `.gitignore`: `.env` не покрывает `.env.test`/`.env.production` → `.env*` + `!.env.example`.
+- [ ] auto-tag: `contains(head_commit.author.name, 'dependabot')` подделываемо → `github.actor`; два быстрых мержа →
+      одинаковый тег → падение второго workflow (нет concurrency).
+- [ ] `test.yml` только на `pull_request` → push в main не тестируется; нет `go vet` в CI; ESLint/Prettier для фронта отсутствуют.
+- [ ] Prod-деплой без верификации: smoke-тесты только у test-окружения; `up -d` возвращает 0 при crash-loop →
+      «Rollback on Failure» почти никогда не срабатывает; `PREV_IMAGE` в `/tmp`; rollback не возвращает предыдущий `.env`.
+- [ ] Dockerfile: нет `USER` (root) и `HEALTHCHECK`; compose без healthcheck и mem_limit.
+- [ ] Мелочи: actions пинованы тегами, не SHA; debug-APK fallback публикуется в релиз; dependabot глушит все major;
+      полный импорт `highlight.js` (+~1 МБ) → `lib/core` + нужные языки; `@types/dompurify` — deprecated stub;
+      `package.json` name `my-site`/version `0.0.0`; закомментированный `<style scoped>` после `</html>`.
+
+---
+
+## Проверено — НЕ баги (ложные вердикты, не трогать)
+
+- Prerender на goldmark безопасен (raw HTML → комментарий, `javascript:` вырезается `IsDangerousURL`).
+- DOMPurify реально применяется к контенту статей и excerpt — заявление README честное.
+- `onNeedReload` — валидный колбэк vite-plugin-pwa 1.3.0, UpdateToast рабочий.
+- Прокси аттачментов используется (Outline хранит относительные `/api/attachments.redirect` → same-origin → `img-src 'self'`).
+  Внешние картинки в статьях CSP молча блокирует — задокументировать.
+- prev/next статьи перезагружаются (watch в `useArticleLoader`).
+- Webhook — образцовый.
