@@ -229,6 +229,9 @@ IMAGE_MAX_WIDTH=1600
 # RSS & SEO
 SITE_TITLE=Nikita Redko — Блог
 SITE_DESCRIPTION=Статьи о разработке, проектах и мыслях вслух
+# Канонический URL сайта (без слэша на конце) для RSS/sitemap/OG.
+# Если не задан — берётся схема и хост запроса, а кэш фидов изолируется по хосту.
+SITE_URL=https://nikitaredko.ru
 
 # Server & HTTP
 PORT=8080

@@ -23,7 +23,7 @@ type SitemapData struct {
 	URLs []SitemapURL
 }
 
-const sitemapTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+const sitemapTemplateSrc = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {{range .URLs}}
   <url>
@@ -35,8 +35,12 @@ const sitemapTemplate = `<?xml version="1.0" encoding="UTF-8"?>
 {{end}}
 </urlset>`
 
+var sitemapTmpl = template.Must(template.New("sitemap").Funcs(template.FuncMap{
+	"xmlEscape": xmlEscape,
+}).Parse(sitemapTemplateSrc))
+
 func (h *ArticleHandler) GetSitemap(c *gin.Context) {
-	cacheKey := "sitemap_feed"
+	cacheKey := "sitemap_feed" + feedCacheKeySuffix(c)
 
 	if cached, found := h.cache.Get(cacheKey); found {
 		if s, ok := cached.(string); ok {
@@ -50,13 +54,7 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 	}
 
 	log.Printf("[Cache] MISS: %s", cacheKey)
-
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := c.Request.Host
-	baseURL := fmt.Sprintf("%s://%s", scheme, host)
+	baseURL := siteBaseURL(c)
 
 	collectionsMap, err := h.fetchCollectionsMap()
 	if err != nil {
@@ -133,16 +131,8 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 
 	data := SitemapData{URLs: urls}
 
-	tmpl, err := template.New("sitemap").Funcs(template.FuncMap{
-		"xmlEscape": xmlEscape,
-	}).Parse(sitemapTemplate)
-	if err != nil {
-		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to parse template"})
-		return
-	}
-
 	var buf strings.Builder
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := sitemapTmpl.Execute(&buf, data); err != nil {
 		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to execute template"})
 		return
 	}

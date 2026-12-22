@@ -73,6 +73,63 @@ func doRSSRequestWithHost(t *testing.T, h *ArticleHandler, host string, headers 
 	return w
 }
 
+func newFeedTestContext(host string, headers map[string]string) *gin.Context {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = host
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	c.Request = req
+	return c
+}
+
+func TestSiteBaseURL(t *testing.T) {
+	t.Run("SITE_URL takes priority and is trimmed", func(t *testing.T) {
+		t.Setenv("SITE_URL", " https://canonical.example.com/ ")
+		c := newFeedTestContext("request.example.com", nil)
+		if got := siteBaseURL(c); got != "https://canonical.example.com" {
+			t.Errorf("siteBaseURL = %q, want canonical URL without trailing slash", got)
+		}
+	})
+
+	t.Run("falls back to request host and forwarded proto", func(t *testing.T) {
+		t.Setenv("SITE_URL", "")
+		c := newFeedTestContext("example.com", map[string]string{"X-Forwarded-Proto": "https"})
+		if got := siteBaseURL(c); got != "https://example.com" {
+			t.Errorf("siteBaseURL = %q, want https://example.com", got)
+		}
+	})
+
+	t.Run("falls back to http when no proto hint", func(t *testing.T) {
+		t.Setenv("SITE_URL", "")
+		c := newFeedTestContext("example.com", nil)
+		if got := siteBaseURL(c); got != "http://example.com" {
+			t.Errorf("siteBaseURL = %q, want http://example.com", got)
+		}
+	})
+}
+
+func TestFeedCacheKeySuffix(t *testing.T) {
+	t.Run("empty when SITE_URL is set", func(t *testing.T) {
+		t.Setenv("SITE_URL", "https://canonical.example.com")
+		c := newFeedTestContext("example.com", nil)
+		if got := feedCacheKeySuffix(c); got != "" {
+			t.Errorf("feedCacheKeySuffix = %q, want empty", got)
+		}
+	})
+
+	t.Run("host suffix when SITE_URL is unset", func(t *testing.T) {
+		t.Setenv("SITE_URL", "")
+		c := newFeedTestContext("example.com", nil)
+		if got := feedCacheKeySuffix(c); got != ":example.com" {
+			t.Errorf("feedCacheKeySuffix = %q, want :example.com", got)
+		}
+	})
+}
+
 func TestGetRSS(t *testing.T) {
 	now := "2025-01-01T00:00:00Z"
 
@@ -229,10 +286,80 @@ func TestGetRSS(t *testing.T) {
 		}
 	})
 
+	t.Run("SITE_URL is used as canonical base URL", func(t *testing.T) {
+		t.Setenv("SITE_URL", "https://canonical.example.com")
+		now := "2025-01-01T00:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "d1", Title: "Doc", Text: "Body",
+				CreatedAt: now, PublishedAt: &now, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+
+		w := doRSSRequestWithHost(t, h, "other.example.com", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "<link>https://canonical.example.com</link>") {
+			t.Errorf("channel link should use SITE_URL, body=%s", w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "https://canonical.example.com/articles/d1") {
+			t.Errorf("item link should use SITE_URL, body=%s", w.Body.String())
+		}
+
+		// A request from a different host must hit the same global cache entry.
+		w2 := doRSSRequestWithHost(t, h, "yet-another.example.com", nil)
+		if w2.Body.String() != w.Body.String() {
+			t.Errorf("second host should hit the same cache entry")
+		}
+		if mock.total() != 2 {
+			t.Errorf("upstream calls = %d, want 2 (collections + documents once)", mock.total())
+		}
+	})
+
+	t.Run("cache is isolated per host when SITE_URL is unset", func(t *testing.T) {
+		t.Setenv("SITE_URL", "")
+		now := "2025-01-01T00:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "d1", Title: "Doc", Text: "Body",
+				CreatedAt: now, PublishedAt: &now, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+
+		wA := doRSSRequestWithHost(t, h, "host-a.example.com", nil)
+		if wA.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", wA.Code)
+		}
+		if !strings.Contains(wA.Body.String(), "http://host-a.example.com/articles/d1") {
+			t.Errorf("feed for host A should use host A, body=%s", wA.Body.String())
+		}
+
+		// Host B must not receive host A's cached feed.
+		wB := doRSSRequestWithHost(t, h, "host-b.example.com", nil)
+		if !strings.Contains(wB.Body.String(), "http://host-b.example.com/articles/d1") {
+			t.Errorf("feed for host B should use host B, body=%s", wB.Body.String())
+		}
+
+		// Host A again: cache hit, no new upstream calls.
+		before := mock.total()
+		wA2 := doRSSRequestWithHost(t, h, "host-a.example.com", nil)
+		if mock.total() != before {
+			t.Errorf("upstream calls = %d, want %d (cache hit)", mock.total(), before)
+		}
+		if !strings.Contains(wA2.Body.String(), "http://host-a.example.com/articles/d1") {
+			t.Errorf("cached feed for host A should be served, body=%s", wA2.Body.String())
+		}
+	})
+
 	t.Run("cache hit skips api", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("rss_feed", "<rss>cached</rss>")
+		h.cache.Set("rss_feed:example.com", "<rss>cached</rss>")
 		w := doRSSRequest(t, h, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
@@ -257,7 +384,7 @@ func TestGetRSS(t *testing.T) {
 			}),
 		})
 		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("rss_feed", 123)
+		h.cache.Set("rss_feed:example.com", 123)
 		w := doRSSRequest(t, h, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)

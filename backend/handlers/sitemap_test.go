@@ -43,6 +43,21 @@ func doSitemapRequest(t *testing.T, h *ArticleHandler, headers map[string]string
 	}, http.MethodGet, "/sitemap.xml", headers)
 }
 
+func doSitemapRequestWithHost(t *testing.T, h *ArticleHandler, host string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil)
+	req.Host = host
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	c.Request = req
+	h.GetSitemap(c)
+	return w
+}
+
 func TestGetSitemap(t *testing.T) {
 	today := time.Now().UTC().Format("2006-01-02")
 	pub1 := "2025-06-15T14:00:00Z"
@@ -153,10 +168,42 @@ func TestGetSitemap(t *testing.T) {
 		}
 	})
 
+	t.Run("SITE_URL is used as canonical base URL", func(t *testing.T) {
+		t.Setenv("SITE_URL", "https://canonical.example.com")
+		pub1 := "2025-06-15T14:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "d1", Title: "Doc", CreatedAt: pub1, PublishedAt: &pub1, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+
+		w := doSitemapRequestWithHost(t, h, "other.example.com", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "https://canonical.example.com/articles/d1") {
+			t.Errorf("article loc should use SITE_URL, body=%s", w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "<loc>https://canonical.example.com/</loc>") {
+			t.Errorf("root loc should use SITE_URL, body=%s", w.Body.String())
+		}
+
+		// A request from a different host must hit the same global cache entry.
+		w2 := doSitemapRequestWithHost(t, h, "yet-another.example.com", nil)
+		if w2.Body.String() != w.Body.String() {
+			t.Errorf("second host should hit the same cache entry")
+		}
+		if mock.total() != 2 {
+			t.Errorf("upstream calls = %d, want 2 (collections + documents once)", mock.total())
+		}
+	})
+
 	t.Run("cache hit skips api", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("sitemap_feed", "<urlset>cached</urlset>")
+		h.cache.Set("sitemap_feed:example.com", "<urlset>cached</urlset>")
 		w := doSitemapRequest(t, h, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
@@ -178,7 +225,7 @@ func TestGetSitemap(t *testing.T) {
 			"/api/documents.list":   docsRoute(),
 		})
 		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("sitemap_feed", 123)
+		h.cache.Set("sitemap_feed:example.com", 123)
 		w := doSitemapRequest(t, h, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
