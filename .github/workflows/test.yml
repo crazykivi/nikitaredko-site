@@ -1,9 +1,10 @@
 name: CI Tests
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main, master, develop]
-
 concurrency:
   group: ci-tests-${{ github.ref }}
   cancel-in-progress: true
@@ -12,6 +13,6 @@ jobs:
   run-tests:
     name: Run Tests
     uses: ./.github/workflows/_reusable-tests.yml
-    secrets: inherit 
+    secrets: inherit
     permissions:
       contents: read
