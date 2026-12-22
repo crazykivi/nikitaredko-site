@@ -358,13 +358,6 @@ func TestGetArticle(t *testing.T) {
 					Tags: []string{"draft"}, CollectionID: "c1",
 				},
 			},
-			{
-				name: "draft marker in content",
-				doc: OutlineDocument{
-					ID: "a1", Title: "Draft marker", PublishedAt: &pub,
-					Text: "text <!-- draft --> more", CollectionID: "c1",
-				},
-			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {

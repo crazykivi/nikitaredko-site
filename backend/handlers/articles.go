@@ -281,6 +281,10 @@ func (h *ArticleHandler) isHidden(doc OutlineDocument) bool {
 	return doc.ArchivedAt != nil || doc.DeletedAt != nil || h.isDraft(doc)
 }
 
+// isDraft определяет, что документ не должен отдаваться публично: не опубликован
+// или помечен тегом draft/wip. Маркеры в теле ([draft]/[wip]/<!-- draft -->) больше
+// не проверяются: статья про саму механику черновиков содержала бы эти подстроки
+// и прятала бы сама себя. Управление черновиком — через тег или publishedAt.
 func (h *ArticleHandler) isDraft(doc OutlineDocument) bool {
 	if doc.PublishedAt == nil {
 		return true
@@ -291,18 +295,6 @@ func (h *ArticleHandler) isDraft(doc OutlineDocument) bool {
 		if tagLower == "draft" || tagLower == "wip" {
 			return true
 		}
-	}
-
-	content := doc.Text
-	if content == "" {
-		content = doc.Content
-	}
-	contentLower := strings.ToLower(content)
-	if strings.Contains(contentLower, "<!-- draft -->") ||
-		strings.Contains(contentLower, "<!-- wip -->") ||
-		strings.Contains(contentLower, "[draft]") ||
-		strings.Contains(contentLower, "[wip]") {
-		return true
 	}
 
 	return false
