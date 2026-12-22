@@ -148,10 +148,7 @@ func main() {
 		log.Println("[Static] Static serving disabled")
 	}
 
-	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: r,
-	}
+	srv := newHTTPServer(":"+port, r)
 
 	go func() {
 		log.Printf("Server starting on port %s (mode: %s)", port, gin.Mode())
@@ -193,6 +190,21 @@ func loadConfig() {
 func warnIfWebhookSecretUnconfigured() {
 	if strings.TrimSpace(os.Getenv("OUTLINE_WEBHOOK_SECRET")) == "" {
 		log.Println("[Config] WARNING: OUTLINE_WEBHOOK_SECRET is not set; webhook invalidation is disabled (fail-closed 503) and cache updates rely on TTL expiry only")
+	}
+}
+
+// newHTTPServer строит http.Server с консервативными таймаутами: защита от
+// slowloris-подобных атак и зависших соединений (ReadHeaderTimeout режет
+// медленную отправку заголовков, Read/Write — тело запроса/ответа,
+// IdleTimeout — переиспользование keep-alive соединений).
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 }
 
