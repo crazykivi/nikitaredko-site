@@ -238,13 +238,21 @@ func renderAboutStaticHTML(resp AboutResponse) string {
 	return b.String()
 }
 
-var typeRules = map[string][]string{
-	"work":       {"work", "job", "работ", "служба"},
-	"pet":        {"pet", "пет", "проект", "personal", "инди", "свои"},
-	"freelance":  {"freelance", "фриланс"},
-	"education":  {"study", "education", "уч", "стаж", "колледж", "универ"},
-	"opensource": {"opensource", "open source", "github", "контрибуц"},
-	"community":  {"community", "сообщество", "митап", "доклад"},
+// typeRules maps a stage type to its matching patterns. It is an ordered
+// slice (not a map) so pattern matching is deterministic: when a string
+// matches patterns of several types, the first rule in this order wins.
+// "work" is the generic fallback (guessStageType returns it when nothing
+// matches), so it is checked last and more specific markers take priority.
+var typeRules = []struct {
+	Type     string
+	Patterns []string
+}{
+	{"pet", []string{"pet", "пет", "проект", "personal", "инди", "свои"}},
+	{"freelance", []string{"freelance", "фриланс"}},
+	{"education", []string{"study", "education", "уч", "стаж", "колледж", "универ"}},
+	{"opensource", []string{"opensource", "open source", "github", "контрибуц"}},
+	{"community", []string{"community", "сообщество", "митап", "доклад"}},
+	{"work", []string{"work", "job", "работ", "служба"}},
 }
 
 func parseAboutMarkdown(content string) AboutResponse {
@@ -483,10 +491,10 @@ func parseCareerHeader(header string) *CareerStage {
 
 func normalizeStageType(s string) string {
 	clean := strings.ToLower(s)
-	for typeName, patterns := range typeRules {
-		for _, pattern := range patterns {
+	for _, rule := range typeRules {
+		for _, pattern := range rule.Patterns {
 			if strings.Contains(clean, pattern) {
-				return typeName
+				return rule.Type
 			}
 		}
 	}
@@ -498,10 +506,10 @@ func normalizeStageType(s string) string {
 
 func guessStageType(stage *CareerStage) string {
 	text := strings.ToLower(stage.Role + " " + stage.Company)
-	for typeName, patterns := range typeRules {
-		for _, pattern := range patterns {
+	for _, rule := range typeRules {
+		for _, pattern := range rule.Patterns {
 			if strings.Contains(text, pattern) {
-				return typeName
+				return rule.Type
 			}
 		}
 	}
