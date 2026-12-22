@@ -64,6 +64,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses). Stale-fallback приезжает бесплатно
       в about/uses. _RSS/sitemap — отдельный follow-up (связка baseURL с кэш-ключом)._
 - [ ] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
+- [ ] **Регрессия PR #130: stale-on-notfound в `cachedFetch`** — stale-fallback срабатывает на любую ошибку,
+      включая «не найдено» → спрятанный/удалённый About/Uses вечно отдаётся из stale (200). Выровнять по
+      семантике `GetArticle`: `errors.Is(err, ErrOutlineNotFound/errAboutNotFound/errUsesNotFound)` → не отдавать
+      stale, пробрасывать ошибку. Делать вместе со stale-eviction. Тест: «hidden about → 404 с прогретым stale».
 - [x] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
       берётся первый матч, а не самый свежий); `%w` в ошибках; не отдавать `err.Error()` клиенту; глотание ошибки
       unmarshal → 404 вместо 502; singleflight + stale-fallback. _Сделано в `fix/backend-access-control`: хелперы
@@ -89,6 +93,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [ ] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
       OOM на маленьком VPS); `413`/`502` вместо `504` за «too large»; теряется upstream `Content-Disposition`;
       content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ; EXIF orientation при ресайзе.
+- [ ] **golangci-lint в CI** — отдельный step в `_reusable-tests.yml`; локально `make lint`.
+- [ ] **Унификация JSON** — `articles.go` использует `goccy/go-json`, `cache/webhook.go` и др. — `encoding/json`.
+      Оставить `encoding/json`, убрать `goccy/go-json` из go.mod.
 
 ## PR 3 — Распил раздутых файлов (тот же пакет, без ломки импортов)
 
