@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1647,4 +1648,165 @@ func TestCachedFetchNotFoundSkipsStale(t *testing.T) {
 	if !errors.Is(err, ErrOutlineNotFound) {
 		t.Fatalf("err = %v, want ErrOutlineNotFound", err)
 	}
+}
+
+func TestFindPublicArticle(t *testing.T) {
+	seed := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{
+			{ID: "a", Title: "A"},
+		})
+	}
+
+	t.Run("found in list", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seed)
+		got, err := h.FindPublicArticle("a")
+		if err != nil || got == nil || got.ID != "a" {
+			t.Fatalf("got %+v, err %v; want article a, nil", got, err)
+		}
+	})
+
+	t.Run("not in list", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seed)
+		got, err := h.FindPublicArticle("missing")
+		if err != nil || got != nil {
+			t.Fatalf("got %+v, err %v; want nil, nil", got, err)
+		}
+	})
+
+	t.Run("source error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		got, err := h.FindPublicArticle("a")
+		if err == nil || got != nil {
+			t.Fatalf("got %+v, err %v; want nil, err", got, err)
+		}
+	})
+}
+
+func TestArticlePublicStatus(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	now := "2025-01-01T00:00:00Z"
+
+	t.Run("servable document", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "a1", Title: "Hello", PublishedAt: &pub, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "a1")
+		if !ok || err != nil {
+			t.Fatalf("ok = %v, err = %v; want true, nil", ok, err)
+		}
+	})
+
+	t.Run("hidden document is not found", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "a1", Title: "Archived", PublishedAt: &pub, ArchivedAt: &now, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "a1")
+		if ok || !errors.Is(err, ErrOutlineNotFound) {
+			t.Fatalf("ok = %v, err = %v; want false, ErrOutlineNotFound", ok, err)
+		}
+	})
+
+	t.Run("missing document is not found", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "missing")
+		if ok || !errors.Is(err, ErrOutlineNotFound) {
+			t.Fatalf("ok = %v, err = %v; want false, ErrOutlineNotFound", ok, err)
+		}
+	})
+
+	t.Run("source down returns error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "a1")
+		if ok || err == nil {
+			t.Fatalf("ok = %v, err = %v; want false, err", ok, err)
+		}
+	})
+}
+
+func TestResolveArticlePage(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	now := "2025-01-01T00:00:00Z"
+
+	seedOther := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{{ID: "other", Title: "O"}})
+	}
+
+	t.Run("in cached list serves without fresh check", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.cache.Set("public_articles_processed", []Article{{ID: "a1", Title: "A"}})
+		})
+		if !h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected true")
+		}
+		if mock.count("/api/documents.info") != 0 {
+			t.Errorf("documents.info calls = %d, want 0 (cached list hit)", mock.count("/api/documents.info"))
+		}
+	})
+
+	t.Run("not in list but exists serves after fresh check", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if !h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected true")
+		}
+		if mock.count("/api/documents.info") != 1 {
+			t.Errorf("documents.info calls = %d, want 1", mock.count("/api/documents.info"))
+		}
+	})
+
+	t.Run("hidden document returns false", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, ArchivedAt: &now, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected false for hidden document")
+		}
+	})
+
+	t.Run("missing document returns false", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false for missing document")
+		}
+	})
+
+	t.Run("source down serves page gracefully", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if !h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected true (graceful degradation when source is down)")
+		}
+	})
 }

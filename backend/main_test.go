@@ -4,6 +4,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +108,38 @@ func TestWarnIfWebhookSecretUnconfigured(t *testing.T) {
 		warnIfWebhookSecretUnconfigured()
 		if buf.Len() != 0 {
 			t.Errorf("expected no warning, got %q", buf.String())
+		}
+	})
+}
+
+func TestNewNoRouteHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	t.Run("api paths return json 404", func(t *testing.T) {
+		r := gin.New()
+		r.NoRoute(newNoRouteHandler(nil, nil, nil))
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/unknown", nil)
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+			t.Errorf("Content-Type = %q, want JSON", ct)
+		}
+	})
+
+	t.Run("dotted paths that are not static files return plain 404", func(t *testing.T) {
+		r := gin.New()
+		r.NoRoute(newNoRouteHandler(nil, nil, nil))
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/assets/missing-chunk.js", nil)
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if ct := w.Header().Get("Content-Type"); strings.Contains(ct, "text/html") {
+			t.Errorf("Content-Type = %q, want non-HTML", ct)
 		}
 	})
 }

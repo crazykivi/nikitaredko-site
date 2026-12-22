@@ -1294,16 +1294,55 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	c.Data(http.StatusOK, contentType, body)
 }
 
-func (h *ArticleHandler) GetPublicArticle(id string) (*Article, bool) {
+// FindPublicArticle ищет статью по ID в публичном списке.
+// Возвращает (article, nil) — найдена; (nil, nil) — в списке нет;
+// (nil, err) — источник недоступен.
+func (h *ArticleHandler) FindPublicArticle(id string) (*Article, error) {
 	articles, err := h.getPublicArticles()
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	for i := range articles {
 		if articles[i].ID == id {
 			article := articles[i]
-			return &article, true
+			return &article, nil
 		}
 	}
-	return nil, false
+	return nil, nil
+}
+
+func (h *ArticleHandler) GetPublicArticle(id string) (*Article, bool) {
+	article, err := h.FindPublicArticle(id)
+	if err != nil {
+		return nil, false
+	}
+	return article, article != nil
+}
+
+// ArticlePublicStatus проверяет, отдаётся ли статья публично, в обход
+// кэшированного списка. (true, nil) — отдаётся; (false, ErrOutlineNotFound) —
+// не существует или скрыта; (false, err) — источник недоступен.
+func (h *ArticleHandler) ArticlePublicStatus(ctx context.Context, id string) (bool, error) {
+	if _, err := h.fetchServableDocumentByID(ctx, id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ResolveArticlePage определяет, следует ли отдавать страницу /articles/<id>.
+// Быстрый путь — кэшированный публичный список; если статьи в нём нет,
+// выполняется свежая проверка в Outline (чтобы недавно опубликованные статьи
+// не получали 404 при устаревшем кэше или сбое вебхука). Если источник
+// недоступен, страница отдаётся (graceful degradation), а не 404.
+func (h *ArticleHandler) ResolveArticlePage(ctx context.Context, id string) bool {
+	if article, err := h.FindPublicArticle(id); err == nil && article != nil {
+		return true
+	}
+	if _, err := h.ArticlePublicStatus(ctx, id); err != nil {
+		if errors.Is(err, ErrOutlineNotFound) {
+			return false
+		}
+		return true
+	}
+	return true
 }

@@ -117,29 +117,7 @@ func main() {
 			r.StaticFile("/robots.txt", "./dist/robots.txt")
 			r.StaticFile("/sw.js", "./dist/sw.js")
 			r.StaticFile("/manifest.webmanifest", "./dist/manifest.webmanifest")
-			r.NoRoute(func(c *gin.Context) {
-				path := c.Request.URL.Path
-				if len(path) > 1 && strings.Contains(path, ".") {
-					if filePath, ok := staticFilePath("./dist", path); ok {
-						if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
-							c.File(filePath)
-							return
-						}
-					}
-				}
-				switch path {
-				case "/about":
-					aboutHandler.ServePage(c)
-					return
-				case "/uses":
-					usesHandler.ServePage(c)
-					return
-				case "/articles":
-					articleHandler.ServeArticlesPage(c)
-					return
-				}
-				articleHandler.ServeFrontend(c)
-			})
+			r.NoRoute(newNoRouteHandler(aboutHandler, usesHandler, articleHandler))
 			log.Println("[Static] Serving frontend from ./dist")
 		} else {
 			log.Println("[Static] No ./dist folder found, API-only mode")
@@ -205,6 +183,59 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+	}
+}
+
+// newNoRouteHandler строит обработчик для путей, не совпавших ни с одним
+// маршрутом. Ключевое поведение: неизвестные пути больше не получают HTML-оболочку
+// (SPA shell) — иначе неизвестная статья или отсутствующий JS-чанк отдаётся
+// как 200 с HTML, что ломает lazy-импорты фронтенда и маскирует 404 от краулеров.
+func newNoRouteHandler(aboutHandler *handlers.AboutHandler, usesHandler *handlers.UsesHandler, articleHandler *handlers.ArticleHandler) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+
+		// API-маршруты всегда отвечают JSON-404, никогда HTML-оболочкой.
+		if strings.HasPrefix(path, "/api/") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			return
+		}
+
+		// Путь с точкой, не резолвящийся в статический файл, — отсутствующий
+		// ассет (например, lazy-чанк JS). HTML вместо JS ломает фронтенд —
+		// отдаём честный 404.
+		if len(path) > 1 && strings.Contains(path, ".") {
+			if filePath, ok := staticFilePath("./dist", path); ok {
+				if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
+					c.File(filePath)
+					return
+				}
+			}
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+
+		switch path {
+		case "/about":
+			aboutHandler.ServePage(c)
+			return
+		case "/uses":
+			usesHandler.ServePage(c)
+			return
+		case "/articles":
+			articleHandler.ServeArticlesPage(c)
+			return
+		}
+
+		// /articles/<id>: отдаём оболочку только если статья реально публична
+		// (свежая проверка в обход кэша списка). Иначе — честный 404.
+		if id, ok := strings.CutPrefix(path, "/articles/"); ok && id != "" && !strings.Contains(id, "/") {
+			if !articleHandler.ResolveArticlePage(c.Request.Context(), id) {
+				c.String(http.StatusNotFound, "not found")
+				return
+			}
+		}
+
+		articleHandler.ServeFrontend(c)
 	}
 }
 
