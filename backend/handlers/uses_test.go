@@ -436,7 +436,7 @@ func TestGetUses(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404", w.Code)
 		}
-		if !strings.Contains(w.Body.String(), "Uses page not found in Outline") {
+		if !strings.Contains(w.Body.String(), "uses page not found in Outline") {
 			t.Errorf("body = %s", w.Body.String())
 		}
 	})

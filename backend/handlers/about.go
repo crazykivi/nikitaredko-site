@@ -68,7 +68,7 @@ func NewAboutHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) 
 	}
 }
 
-var errAboutNotFound = errors.New("About page not found in Outline")
+var errAboutNotFound = errors.New("about page not found in Outline")
 
 func (h *AboutHandler) loadAbout(ctx context.Context) (AboutResponse, error) {
 	return cachedFetch(h.cache, &h.sfGroup, "about_page", func() (AboutResponse, error) {

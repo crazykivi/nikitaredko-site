@@ -51,7 +51,7 @@ func NewUsesHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) *
 	}
 }
 
-var errUsesNotFound = errors.New("Uses page not found in Outline")
+var errUsesNotFound = errors.New("uses page not found in Outline")
 
 func (h *UsesHandler) loadUses(ctx context.Context) (UsesResponse, error) {
 	return cachedFetch(h.cache, &h.sfGroup, "uses_page", func() (UsesResponse, error) {

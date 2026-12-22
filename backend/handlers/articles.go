@@ -1485,10 +1485,7 @@ func (h *ArticleHandler) ResolveArticlePage(ctx context.Context, id string) bool
 		return true
 	}
 	if _, err := h.ArticlePublicStatus(ctx, id); err != nil {
-		if errors.Is(err, ErrOutlineNotFound) {
-			return false
-		}
-		return true
+		return !errors.Is(err, ErrOutlineNotFound)
 	}
 	return true
 }
