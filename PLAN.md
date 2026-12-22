@@ -115,7 +115,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [x] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
       _Сделано в `fix/backend-hardening` (`4dbfcca`): хелпер `sortedCollections` (по имени, затем ID) в обоих
       хендлерах; тесты «sorts collections by name» в `TestListCollections`/`TestListArticlesStructured`._
-- [ ] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
+- [x] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
+      _Сделано в `fix/backend-hardening` (`ba7b46c`): `typeRules` — упорядоченный слайс (специфичные типы раньше
+      генерического `work`); тест-кейсы пересечения паттернов в `TestNormalizeStageType`/`TestGuessStageType`._
 - [ ] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
       запроса/число результатов, псевдотег `title-match` в Tags.
 - [ ] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
