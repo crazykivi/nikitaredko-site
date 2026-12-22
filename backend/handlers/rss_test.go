@@ -23,15 +23,15 @@ func TestParseDateForRSS_ValidDate(t *testing.T) {
 
 func TestParseDateForRSS_InvalidDate(t *testing.T) {
 	got := parseDateForRSS("not-a-date")
-	if got == "" {
-		t.Error("fallback should produce non-empty date")
+	if got != "" {
+		t.Errorf("invalid date should yield empty pubDate (omitted), got %q", got)
 	}
 }
 
 func TestParseDateForRSS_EmptyString(t *testing.T) {
 	got := parseDateForRSS("")
-	if got == "" {
-		t.Error("empty input should fallback to current time")
+	if got != "" {
+		t.Errorf("empty input should yield empty pubDate (omitted), got %q", got)
 	}
 }
 

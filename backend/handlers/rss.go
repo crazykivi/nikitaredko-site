@@ -54,7 +54,7 @@ const rssTemplateSrc = `<?xml version="1.0" encoding="UTF-8"?>
       <title><![CDATA[{{xmlCDATA .Title}}]]></title>
       <link>{{xmlEscape .Link}}</link>
       <description><![CDATA[{{xmlCDATA .Description}}]]></description>
-      <pubDate>{{xmlEscape .PubDate}}</pubDate>
+      {{if .PubDate}}<pubDate>{{xmlEscape .PubDate}}</pubDate>{{end}}
       <guid isPermaLink="false">{{xmlEscape .GUID}}</guid>
     </item>
     {{end}}
@@ -185,10 +185,12 @@ func (h *ArticleHandler) GetRSS(c *gin.Context) {
 	c.String(http.StatusOK, rssXML)
 }
 
+// parseDateForRSS форматирует дату для pubDate. При битом вводе возвращает
+// пустую строку (pubDate опускается), а не фейковую «текущую» дату.
 func parseDateForRSS(dateStr string) string {
 	t, err := time.Parse(time.RFC3339, dateStr)
 	if err != nil {
-		return time.Now().UTC().Format(time.RFC1123Z)
+		return ""
 	}
 	return t.UTC().Format(time.RFC1123Z)
 }
