@@ -112,11 +112,7 @@ func main() {
 
 	if shouldServeStatic {
 		if _, err := os.Stat("./dist"); err == nil {
-			r.Static("/assets", "./dist/assets")
-			r.StaticFile("/favicon.svg", "./dist/favicon.svg")
-			r.StaticFile("/robots.txt", "./dist/robots.txt")
-			r.StaticFile("/sw.js", "./dist/sw.js")
-			r.StaticFile("/manifest.webmanifest", "./dist/manifest.webmanifest")
+			registerStaticRoutes(r, "./dist")
 			r.NoRoute(newNoRouteHandler(aboutHandler, usesHandler, articleHandler))
 			log.Println("[Static] Serving frontend from ./dist")
 		} else {
@@ -183,6 +179,74 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
+	}
+}
+
+// Cache-Control политики для статических файлов.
+const (
+	// Хэшированные ассеты Vite контентно-адресованы — можно кэшировать навсегда.
+	assetsCacheControl = "public, max-age=31536000, immutable"
+	// Service worker обязан перезапрашиваться при каждой проверке.
+	swCacheControl = "no-cache"
+	// Прочие статические файлы (favicon, robots, manifest) могут меняться — короткий кэш.
+	staticCacheControl = "public, max-age=3600"
+)
+
+// serveStaticFile отдаёт один файл с заданным Cache-Control (GET и HEAD).
+// Отсутствующий файл или директория — 404.
+func serveStaticFile(filePath, cacheControl string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		info, err := os.Stat(filePath)
+		if err != nil || info.IsDir() {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		c.Header("Cache-Control", cacheControl)
+		c.File(filePath)
+	}
+}
+
+// assetsHandler отдаёт хэшированные ассеты из baseDir с immutable-кэшем.
+// Запросы-директории и попытки traversal — 404 (directory listing отключён).
+func assetsHandler(baseDir string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		filePath, ok := staticFilePath(baseDir, c.Request.URL.Path)
+		if !ok {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		info, err := os.Stat(filePath)
+		if err != nil || info.IsDir() {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		c.Header("Cache-Control", assetsCacheControl)
+		c.File(filePath)
+	}
+}
+
+// registerStaticRoutes регистрирует раздачу статических файлов с корректными
+// кэш-политиками. Все маршруты обрабатывают и GET, и HEAD (иначе HEAD-запросы
+// падают в NoRoute без Cache-Control).
+func registerStaticRoutes(r *gin.Engine, distDir string) {
+	assets := assetsHandler(distDir)
+	r.GET("/assets/*filepath", assets)
+	r.HEAD("/assets/*filepath", assets)
+
+	singleFiles := []struct {
+		route string
+		file  string
+		cache string
+	}{
+		{"/favicon.svg", filepath.Join(distDir, "favicon.svg"), staticCacheControl},
+		{"/robots.txt", filepath.Join(distDir, "robots.txt"), staticCacheControl},
+		{"/sw.js", filepath.Join(distDir, "sw.js"), swCacheControl},
+		{"/manifest.webmanifest", filepath.Join(distDir, "manifest.webmanifest"), staticCacheControl},
+	}
+	for _, f := range singleFiles {
+		h := serveStaticFile(f.file, f.cache)
+		r.GET(f.route, h)
+		r.HEAD(f.route, h)
 	}
 }
 

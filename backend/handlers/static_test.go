@@ -409,6 +409,9 @@ func TestServeStaticPage(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", cc)
+	}
 	for _, substr := range []string{
 		`<title>Обо мне | Nikita Redko</title>`,
 		`<div id="app"><main class="about-static"><h1>Привет</h1></main></div>`,
@@ -779,6 +782,9 @@ func TestServeFrontend(t *testing.T) {
 		}
 		if ct := w.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
 			t.Errorf("Content-Type = %q", ct)
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("Cache-Control = %q, want no-cache", cc)
 		}
 		if w.Body.String() != testIndexWithAppMarker {
 			t.Errorf("body altered unexpectedly: %s", w.Body.String())

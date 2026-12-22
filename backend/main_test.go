@@ -112,6 +112,99 @@ func TestWarnIfWebhookSecretUnconfigured(t *testing.T) {
 	})
 }
 
+func TestServeStaticFile(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "sw.js")
+	if err := os.WriteFile(file, []byte("console.log(1)"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	t.Run("serves file with cache control", func(t *testing.T) {
+		r := gin.New()
+		r.GET("/sw.js", serveStaticFile(file, "no-cache"))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("Cache-Control = %q, want no-cache", cc)
+		}
+	})
+
+	t.Run("head request gets cache control", func(t *testing.T) {
+		r := gin.New()
+		r.HEAD("/sw.js", serveStaticFile(file, "no-cache"))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodHead, "/sw.js", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if cc := w.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("Cache-Control = %q, want no-cache", cc)
+		}
+	})
+
+	t.Run("missing file returns 404", func(t *testing.T) {
+		r := gin.New()
+		r.GET("/missing.js", serveStaticFile(filepath.Join(dir, "missing.js"), "no-cache"))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/missing.js", nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+	})
+}
+
+func TestAssetsHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	dir := t.TempDir()
+	assetsDir := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assetsDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(assetsDir, "app-abc123.js"), []byte("console.log(1)"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	t.Run("serves asset with immutable cache", func(t *testing.T) {
+		r := gin.New()
+		r.GET("/assets/*filepath", assetsHandler(dir))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/app-abc123.js", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if cc := w.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+			t.Errorf("Cache-Control = %q, want immutable", cc)
+		}
+	})
+
+	t.Run("directory request returns 404 without listing", func(t *testing.T) {
+		r := gin.New()
+		r.GET("/assets/*filepath", assetsHandler(dir))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/", nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if strings.Contains(w.Body.String(), "app-abc123") {
+			t.Errorf("directory listing leaked: %s", w.Body.String())
+		}
+	})
+
+	t.Run("missing asset returns 404", func(t *testing.T) {
+		r := gin.New()
+		r.GET("/assets/*filepath", assetsHandler(dir))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/assets/missing.js", nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+	})
+}
+
 func TestNewNoRouteHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
