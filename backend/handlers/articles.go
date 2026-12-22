@@ -110,9 +110,11 @@ func cachedFetch[T any](c *cache.Cache, sf *singleflight.Group, key string, load
 		return v, nil
 	})
 	if err != nil {
-		if stale, ok := staleFallback[T](c, key); ok {
-			log.Printf("[Cache] STALE fallback: %s (source unavailable)", key)
-			return stale, nil
+		if !errors.Is(err, ErrOutlineNotFound) && !errors.Is(err, errAboutNotFound) && !errors.Is(err, errUsesNotFound) {
+			if stale, ok := staleFallback[T](c, key); ok {
+				log.Printf("[Cache] STALE fallback: %s (source unavailable)", key)
+				return stale, nil
+			}
 		}
 		return zero, err
 	}

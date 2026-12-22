@@ -676,3 +676,20 @@ func TestExtractFact(t *testing.T) {
 		})
 	}
 }
+
+func TestGetAboutHiddenWithWarmStale(t *testing.T) {
+	t.Setenv("ABOUT_DOCUMENT_ID", "about-1")
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/documents.info": infoRoute(OutlineDocument{ID: "about-1", Text: fullMarkdownContent}),
+	})
+	h := newAboutTestHandler(t, mock)
+	h.cache.SetStale("about_page", AboutResponse{Intro: "stale"})
+
+	w := performRequest(t, func(r *gin.Engine) {
+		r.GET("/api/about", h.GetAbout)
+	}, http.MethodGet, "/api/about", nil)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (stale must not resurrect hidden doc), body=%s", w.Code, w.Body.String())
+	}
+}

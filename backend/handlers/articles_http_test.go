@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
 
 	"nikitaredko-backend/cache"
 )
@@ -1479,4 +1481,24 @@ func TestGetPublicArticle(t *testing.T) {
 			t.Errorf("got = %+v, ok = %v, want nil/false", got, ok)
 		}
 	})
+}
+
+func TestCachedFetchStaleFallback(t *testing.T) {
+	c := cache.New()
+	var sf singleflight.Group
+	c.SetStale("k", "value")
+	got, err := cachedFetch(c, &sf, "k", func() (string, error) { return "", errors.New("source down") })
+	if err != nil || got != "value" {
+		t.Fatalf("got %q, err %v; want stale value, nil", got, err)
+	}
+}
+
+func TestCachedFetchNotFoundSkipsStale(t *testing.T) {
+	c := cache.New()
+	var sf singleflight.Group
+	c.SetStale("k", "value")
+	_, err := cachedFetch(c, &sf, "k", func() (string, error) { return "", ErrOutlineNotFound })
+	if !errors.Is(err, ErrOutlineNotFound) {
+		t.Fatalf("err = %v, want ErrOutlineNotFound", err)
+	}
 }
