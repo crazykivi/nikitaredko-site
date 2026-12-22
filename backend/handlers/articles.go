@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -21,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	json "github.com/goccy/go-json"
 	"golang.org/x/image/draw"
 	"golang.org/x/sync/singleflight"
 
