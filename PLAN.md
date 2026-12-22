@@ -21,8 +21,16 @@ singleflight в docs/collections/OG — всё это уже хорошо.
   `loadAbout`/`loadUses` теперь проходят через `canServeDocument` (скрытые/черновики/не-в-allowlist → 404), по заголовку
   берётся самый свежий документ (updatedAt, fallback createdAt), ошибки обёрнуты `%w`, клиенту уходит generic-сообщение
   (502 вместо 500/утечки внутренних ошибок), ошибка unmarshal больше не глотается в 404. `go test ./...` и `go vet ./...` pass.
-- ⏭️ **Следующая задача — остаток бэкенд-надёжности** (stale-eviction, GetArticle singleflight, таймауты http.Server,
-  soft-404, cache-политики, attachments), затем PR 3 — распил файлов.
+- ✅ **Остаток бэкенд-надёжности**: готово, ветка `fix/backend-hardening` (стек на `fix/backend-stale-eviction`, PR #137).
+  stale-eviction, GetArticle singleflight, таймауты http.Server, soft-404, cache-политики, attachments, golangci-lint в CI.
+- ⏭️ **Следующая задача — PR 3** (распил раздутых файлов), затем PR 4 (фронтенд).
+
+### План на завтра
+
+1. Дождаться CI на PR остатка бэкенд-надёжности; красный — чинить в `fix/backend-hardening`.
+2. Отложенный EXIF orientation при ресайзе аттачментов (нужна зависимость goexif) — follow-up из батча attachments.
+3. Прод: настроить вебхук в Outline (URL `/api/webhook/outline` + `OUTLINE_WEBHOOK_SECRET`), `SITE_URL` для фидов.
+4. Следующий батч — PR 3 (распил файлов) — только по команде.
 
 ---
 
@@ -132,7 +140,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       форвард upstream `Content-Disposition`, allowlist безопасных типов + `X-Content-Type-Options: nosniff` +
       `Content-Security-Policy: sandbox` для небезопасных, отдельный `attachmentClient` с таймаутом 120s на download.
       EXIF orientation при ресайзе — **отложено** (требует новой зависимости goexif; follow-up)._
-- [ ] **golangci-lint в CI** — отдельный step в `_reusable-tests.yml`; локально `make lint`.
+- [x] **golangci-lint в CI** — отдельный step в `_reusable-tests.yml`; локально `make lint`.
+      _Сделано в `fix/backend-hardening` (`380bc11` + `c0d48f8`): `backend/.golangci.yml` (v2: errcheck/govet/
+      ineffassign/staticcheck/unused), найденные lint-замечания исправлены (ST1005 в about/uses, S1008 в articles),
+      step в `_reusable-tests.yml` (пин `v2.16.0`, `working-directory: ./backend`), цель `lint` в Makefile._
 - [x] **Унификация JSON** — `articles.go` использует `goccy/go-json`, `cache/webhook.go` и др. — `encoding/json`.
       Оставить `encoding/json`, убрать `goccy/go-json` из go.mod. _Сделано в `fix/backend-hardening` (`410b743`):
       прямой импорт goccy убран (`encoding/json`); goccy остался indirect (тянется через gin)._ 
