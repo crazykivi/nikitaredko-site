@@ -74,8 +74,8 @@ func TestLoadConfig(t *testing.T) {
 		if gin.Mode() != gin.ReleaseMode {
 			t.Errorf("mode = %q, want release", gin.Mode())
 		}
-		if gin.DefaultWriter != io.Discard {
-			t.Errorf("DefaultWriter = %v, want io.Discard", gin.DefaultWriter)
+		if gin.DefaultWriter == io.Discard {
+			t.Errorf("DefaultWriter = io.Discard, want access logs preserved in production")
 		}
 	})
 
@@ -90,8 +90,8 @@ func TestLoadConfig(t *testing.T) {
 		if gin.Mode() != gin.ReleaseMode {
 			t.Errorf("mode = %q, want release", gin.Mode())
 		}
-		if gin.DefaultWriter != io.Discard {
-			t.Errorf("DefaultWriter = %v, want io.Discard", gin.DefaultWriter)
+		if gin.DefaultWriter == io.Discard {
+			t.Errorf("DefaultWriter = io.Discard, want access logs preserved in production")
 		}
 	})
 

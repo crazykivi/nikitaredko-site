@@ -177,9 +177,10 @@ func newUsesTestHandler(t *testing.T, mock *outlineMock, mutate ...func(*Article
 func TestLoadUses(t *testing.T) {
 	t.Run("document id from env", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "doc-1")
+		pub := "2025-01-01T00:00:00Z"
 		doc := OutlineDocument{
 			ID: "doc-1", Title: "Whatever", Text: sampleUsesMarkdown,
-			UpdatedAt: "2025-01-02T00:00:00Z",
+			PublishedAt: &pub, UpdatedAt: "2025-01-02T00:00:00Z",
 		}
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": infoRouteExpectID(doc),
@@ -212,10 +213,11 @@ func TestLoadUses(t *testing.T) {
 
 	t.Run("title search finds Setup case insensitive", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.list": docsRoute(
 				OutlineDocument{ID: "1", Title: "Other", Text: "nope"},
-				OutlineDocument{ID: "2", Title: "setup", Text: sampleUsesMarkdown, UpdatedAt: "u1"},
+				OutlineDocument{ID: "2", Title: "setup", Text: sampleUsesMarkdown, PublishedAt: &pub, UpdatedAt: "u1"},
 			),
 		})
 		h := newUsesTestHandler(t, mock)
@@ -237,10 +239,11 @@ func TestLoadUses(t *testing.T) {
 
 	t.Run("title search falls back to content", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.list": docsRoute(OutlineDocument{
 				ID: "u", Title: "uses", Text: "", Content: sampleUsesMarkdown,
-				UpdatedAt: "2025-03-04T00:00:00Z",
+				PublishedAt: &pub, UpdatedAt: "2025-03-04T00:00:00Z",
 			}),
 		})
 		h := newUsesTestHandler(t, mock)
@@ -270,8 +273,9 @@ func TestLoadUses(t *testing.T) {
 
 	t.Run("not found when document content empty", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "empty-doc")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", Title: "Uses"}),
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", Title: "Uses", PublishedAt: &pub}),
 		})
 		h := newUsesTestHandler(t, mock)
 		if _, err := h.loadUses(context.Background()); !errors.Is(err, errUsesNotFound) {
@@ -279,14 +283,45 @@ func TestLoadUses(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid document json yields not found", func(t *testing.T) {
+	t.Run("draft document is not served", func(t *testing.T) {
+		t.Setenv("USES_DOCUMENT_ID", "doc-1")
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "doc-1", Title: "Uses", Text: sampleUsesMarkdown}),
+		})
+		h := newUsesTestHandler(t, mock)
+		if _, err := h.loadUses(context.Background()); !errors.Is(err, errUsesNotFound) {
+			t.Fatalf("err = %v, want errUsesNotFound for unpublished document", err)
+		}
+	})
+
+	t.Run("title search picks most recent document", func(t *testing.T) {
+		t.Setenv("USES_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.list": docsRoute(
+				OutlineDocument{ID: "old", Title: "Uses", Text: "old", PublishedAt: &pub, UpdatedAt: "2024-01-01T00:00:00Z"},
+				OutlineDocument{ID: "new", Title: "Uses", Text: sampleUsesMarkdown, PublishedAt: &pub, UpdatedAt: "2025-06-01T00:00:00Z"},
+			),
+		})
+		h := newUsesTestHandler(t, mock)
+		resp, err := h.loadUses(context.Background())
+		if err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if resp.LastUpdated != "2025-06-01T00:00:00Z" {
+			t.Errorf("LastUpdated = %q, want most recent document", resp.LastUpdated)
+		}
+	})
+
+	t.Run("invalid document json yields error", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "doc-1")
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": rawRoute(`{"ok":true,"data":"not-json"}`),
 		})
 		h := newUsesTestHandler(t, mock)
-		if _, err := h.loadUses(context.Background()); !errors.Is(err, errUsesNotFound) {
-			t.Fatalf("err = %v, want errUsesNotFound", err)
+		_, err := h.loadUses(context.Background())
+		if err == nil || errors.Is(err, errUsesNotFound) {
+			t.Fatalf("err = %v, want a parse error (not not-found)", err)
 		}
 	})
 
@@ -297,8 +332,8 @@ func TestLoadUses(t *testing.T) {
 		})
 		h := newUsesTestHandler(t, mock)
 		_, err := h.loadUses(context.Background())
-		if err == nil || err.Error() != "failed to fetch uses document" {
-			t.Fatalf("err = %v, want failed to fetch uses document", err)
+		if err == nil || errors.Is(err, errUsesNotFound) {
+			t.Fatalf("err = %v, want an upstream error (not not-found)", err)
 		}
 	})
 
@@ -309,8 +344,8 @@ func TestLoadUses(t *testing.T) {
 		})
 		h := newUsesTestHandler(t, mock)
 		_, err := h.loadUses(context.Background())
-		if err == nil || err.Error() != "failed to fetch documents" {
-			t.Fatalf("err = %v, want failed to fetch documents", err)
+		if err == nil || errors.Is(err, errUsesNotFound) {
+			t.Fatalf("err = %v, want an upstream error (not not-found)", err)
 		}
 	})
 
@@ -338,9 +373,10 @@ func TestLoadUses(t *testing.T) {
 
 	t.Run("corrupted cache is recomputed", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.list": docsRoute(OutlineDocument{
-				ID: "u", Title: "Uses", Text: sampleUsesMarkdown,
+				ID: "u", Title: "Uses", Text: sampleUsesMarkdown, PublishedAt: &pub,
 			}),
 		})
 		h := newUsesTestHandler(t, mock)
@@ -369,9 +405,10 @@ func TestGetUses(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "doc-1")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": infoRoute(OutlineDocument{
-				ID: "doc-1", Text: sampleUsesMarkdown, UpdatedAt: "u",
+				ID: "doc-1", Text: sampleUsesMarkdown, PublishedAt: &pub, UpdatedAt: "u",
 			}),
 		})
 		h := newUsesTestHandler(t, mock)
@@ -390,8 +427,9 @@ func TestGetUses(t *testing.T) {
 
 	t.Run("not found returns 404", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "empty-doc")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc"}),
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "empty-doc", PublishedAt: &pub}),
 		})
 		h := newUsesTestHandler(t, mock)
 		w := doGet(t, h)
@@ -403,18 +441,21 @@ func TestGetUses(t *testing.T) {
 		}
 	})
 
-	t.Run("api error returns 500", func(t *testing.T) {
+	t.Run("api error returns 502 with generic message", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "doc-1")
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": errorRoute(http.StatusInternalServerError),
 		})
 		h := newUsesTestHandler(t, mock)
 		w := doGet(t, h)
-		if w.Code != http.StatusInternalServerError {
-			t.Fatalf("status = %d, want 500", w.Code)
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502", w.Code)
 		}
-		if !strings.Contains(w.Body.String(), "failed to fetch uses document") {
+		if !strings.Contains(w.Body.String(), "Failed to load uses page") {
 			t.Errorf("body = %s", w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "upstream failure") {
+			t.Errorf("internal error leaked to client: %s", w.Body.String())
 		}
 	})
 }
@@ -429,9 +470,10 @@ func TestUsesServePage(t *testing.T) {
 
 	t.Run("success renders static content", func(t *testing.T) {
 		t.Setenv("USES_DOCUMENT_ID", "doc-1")
+		pub := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/documents.info": infoRoute(OutlineDocument{
-				ID: "doc-1", Text: sampleUsesMarkdown, UpdatedAt: "2025-01-01T00:00:00Z",
+				ID: "doc-1", Text: sampleUsesMarkdown, PublishedAt: &pub, UpdatedAt: "2025-01-01T00:00:00Z",
 			}),
 		})
 		ah := newHTTPTestHandler(t, mock)
@@ -521,6 +563,11 @@ func TestExtractStackItem(t *testing.T) {
 			name: "em dash without spaces",
 			md:   "- Go—desc",
 			want: StackItem{Name: "Go", Description: "desc"},
+		},
+		{
+			name: "plain text with spaced em dash",
+			md:   "- Go — язык",
+			want: StackItem{Name: "Go", Description: "язык"},
 		},
 	}
 

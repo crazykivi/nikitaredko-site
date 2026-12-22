@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	json "github.com/goccy/go-json"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
+	"golang.org/x/sync/singleflight"
 
 	"nikitaredko-backend/cache"
 )
@@ -58,6 +58,7 @@ type AboutResponse struct {
 type AboutHandler struct {
 	articleHandler *ArticleHandler
 	cache          *cache.Cache
+	sfGroup        singleflight.Group
 }
 
 func NewAboutHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) *AboutHandler {
@@ -70,60 +71,34 @@ func NewAboutHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) 
 var errAboutNotFound = errors.New("About page not found in Outline")
 
 func (h *AboutHandler) loadAbout(ctx context.Context) (AboutResponse, error) {
-	cacheKey := "about_page"
-	if cached, found := h.cache.Get(cacheKey); found {
-		if response, ok := cached.(AboutResponse); ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			return response, nil
-		}
-		h.cache.Delete(cacheKey)
-	}
-	log.Printf("[Cache] MISS: %s", cacheKey)
-
-	aboutDocID := os.Getenv("ABOUT_DOCUMENT_ID")
-	var content string
-	var updatedAt string
-
-	if aboutDocID != "" {
-		body := map[string]interface{}{"id": aboutDocID}
-		data, err := h.articleHandler.callOutlineAPI(ctx, "/api/documents.info", body)
-		if err != nil {
-			return AboutResponse{}, errors.New("failed to fetch about document")
-		}
+	return cachedFetch(h.cache, &h.sfGroup, "about_page", func() (AboutResponse, error) {
 		var doc OutlineDocument
-		if err := json.Unmarshal(data, &doc); err == nil {
-			content = doc.Text
-			if content == "" {
-				content = doc.Content
-			}
-			updatedAt = doc.UpdatedAt
+		var err error
+
+		if aboutDocID := os.Getenv("ABOUT_DOCUMENT_ID"); aboutDocID != "" {
+			doc, err = h.articleHandler.fetchServableDocumentByID(ctx, aboutDocID)
+		} else {
+			doc, err = h.articleHandler.findServableDocumentByTitle([]string{"About", "Обо мне"})
 		}
-	} else {
-		docs, err := h.articleHandler.fetchAllDocs()
 		if err != nil {
-			return AboutResponse{}, errors.New("failed to fetch documents")
-		}
-		for _, doc := range docs {
-			if strings.EqualFold(doc.Title, "About") || strings.EqualFold(doc.Title, "Обо мне") {
-				content = doc.Text
-				if content == "" {
-					content = doc.Content
-				}
-				updatedAt = doc.UpdatedAt
-				break
+			if errors.Is(err, ErrOutlineNotFound) {
+				return AboutResponse{}, errAboutNotFound
 			}
+			return AboutResponse{}, err
 		}
-	}
 
-	if content == "" {
-		return AboutResponse{}, errAboutNotFound
-	}
+		content := doc.Text
+		if content == "" {
+			content = doc.Content
+		}
+		if content == "" {
+			return AboutResponse{}, errAboutNotFound
+		}
 
-	response := parseAboutMarkdown(content)
-	response.LastUpdated = updatedAt
-
-	h.cache.Set(cacheKey, response)
-	return response, nil
+		response := parseAboutMarkdown(content)
+		response.LastUpdated = doc.UpdatedAt
+		return response, nil
+	})
 }
 
 func (h *AboutHandler) GetAbout(c *gin.Context) {
@@ -133,7 +108,8 @@ func (h *AboutHandler) GetAbout(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		log.Printf("[About] load failed: %v", err)
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to load about page"})
 		return
 	}
 	c.JSON(http.StatusOK, response)
@@ -400,15 +376,7 @@ func extractStackItem(n ast.Node, source []byte) StackItem {
 	var descBuilder strings.Builder
 	foundName := false
 
-	separators := []struct {
-		str string
-		len int
-	}{
-		{" — ", 3},
-		{" - ", 3},
-		{" : ", 3},
-		{"—", len("—")},
-	}
+	separators := []string{" — ", " - ", " : ", "—"}
 
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		if !foundName {
@@ -427,9 +395,9 @@ func extractStackItem(n ast.Node, source []byte) StackItem {
 			txt := renderNodeTextRaw(c, source)
 			sepFound := false
 			for _, sep := range separators {
-				if idx := strings.Index(txt, sep.str); idx > 0 {
+				if idx := strings.Index(txt, sep); idx > 0 {
 					item.Name = strings.TrimSpace(txt[:idx])
-					descBuilder.WriteString(txt[idx+sep.len:])
+					descBuilder.WriteString(txt[idx+len(sep):])
 					foundName = true
 					sepFound = true
 					break
