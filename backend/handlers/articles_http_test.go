@@ -766,6 +766,37 @@ func TestListCollections(t *testing.T) {
 		}
 	})
 
+	t.Run("sorts collections by name", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c3", Name: "Zeta"},
+				OutlineCollection{ID: "c1", Name: "Alpha"},
+				OutlineCollection{ID: "c2", Name: "Middle"},
+			),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/collections", h.ListCollections)
+		}, http.MethodGet, "/api/collections", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []OutlineCollection
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		want := []string{"Alpha", "Middle", "Zeta"}
+		if len(got) != len(want) {
+			t.Fatalf("len = %d, want %d: %+v", len(got), len(want), got)
+		}
+		for i, name := range want {
+			if got[i].Name != name {
+				t.Errorf("got[%d].Name = %q, want %q", i, got[i].Name, name)
+			}
+		}
+	})
+
 	t.Run("api error returns 500", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/collections.list": errorRoute(http.StatusInternalServerError),
@@ -956,6 +987,37 @@ func TestListArticlesStructured(t *testing.T) {
 		for _, a := range coll.Articles {
 			if a.Content != "" {
 				t.Errorf("article %s content not stripped: %q", a.ID, a.Content)
+			}
+		}
+	})
+
+	t.Run("sorts collections by name", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c3", Name: "Zeta"},
+				OutlineCollection{ID: "c1", Name: "Alpha"},
+			),
+			"/api/documents.list": docsRoute(),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/structured", h.ListArticlesStructured)
+		}, http.MethodGet, "/api/articles/structured", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		var got []CollectionWithArticles
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		want := []string{"Alpha", "Zeta"}
+		if len(got) != len(want) {
+			t.Fatalf("len = %d, want %d: %+v", len(got), len(want), got)
+		}
+		for i, name := range want {
+			if got[i].Name != name {
+				t.Errorf("got[%d].Name = %q, want %q", i, got[i].Name, name)
 			}
 		}
 	})

@@ -543,6 +543,23 @@ func (h *ArticleHandler) fetchAllDocs() ([]OutlineDocument, error) {
 	})
 }
 
+// sortedCollections returns collections in a deterministic order (by name,
+// then ID). Map iteration order is random, and the response is cached for
+// the whole TTL, so an unsorted list would freeze a random order.
+func sortedCollections(collectionsMap map[string]OutlineCollection) []OutlineCollection {
+	out := make([]OutlineCollection, 0, len(collectionsMap))
+	for _, coll := range collectionsMap {
+		out = append(out, coll)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
 func (h *ArticleHandler) ListCollections(c *gin.Context) {
 	cacheKey := "collections_list"
 
@@ -560,7 +577,7 @@ func (h *ArticleHandler) ListCollections(c *gin.Context) {
 	}
 
 	filtered := []OutlineCollection{}
-	for _, coll := range collectionsMap {
+	for _, coll := range sortedCollections(collectionsMap) {
 		if h.isCollectionAllowed(coll.Name) {
 			filtered = append(filtered, coll)
 		}
@@ -654,7 +671,7 @@ func (h *ArticleHandler) ListArticlesStructured(c *gin.Context) {
 	}
 
 	result := []CollectionWithArticles{}
-	for _, coll := range collectionsMap {
+	for _, coll := range sortedCollections(collectionsMap) {
 		if !h.isCollectionAllowed(coll.Name) {
 			continue
 		}
