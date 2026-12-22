@@ -93,8 +93,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       `fix/backend-hardening` (`1760fbc`): `newNoRouteHandler` — `/api/*` → JSON-404, точечные пути без файла →
       plain-404, `/articles/<id>` через `ResolveArticlePage` (свежая проверка в обход кэша); тесты
       `TestNewNoRouteHandler` + `TestResolveArticlePage`/`TestArticlePublicStatus`/`TestFindPublicArticle`._
-- [ ] Cache-политики: HTML/prerender без `Cache-Control: no-cache`; хэшированные `/assets` без `immutable`; `sw.js` без
+- [x] Cache-политики: HTML/prerender без `Cache-Control: no-cache`; хэшированные `/assets` без `immutable`; `sw.js` без
       `no-cache`; `gin.Static("/assets")` отдаёт directory listing; HEAD только для `/sitemap.xml`.
+      _Сделано в `fix/backend-hardening` (`f7131e0`): `ServeFrontend`/`serveStaticPage` → `no-cache`; `assetsHandler`
+      (immutable, 404 на директории, GET+HEAD); `serveStaticFile` (sw.js → `no-cache`, GET+HEAD); тесты
+      `TestServeStaticFile`/`TestAssetsHandler` + проверки `Cache-Control` в `TestServeFrontend`/`TestServeStaticPage`._
 - [ ] RSS/sitemap: baseURL из `c.Request.Host` фиксируется на первый запрос (кэш по глобальному ключу). Канонический URL
       из env (`SITE_URL`) или ключ с хостом. `template.Parse` на каждый промах → `template.Must` на уровне пакета.
 - [ ] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
