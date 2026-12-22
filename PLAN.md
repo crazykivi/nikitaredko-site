@@ -112,7 +112,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [x] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
       _Сделано в `fix/backend-hardening` (`4a428c0`): маркеры в теле больше не проверяются; тесты
       `TestIsDraft` (маркеры → не draft) + кейс убран из «hidden documents return 404»._
-- [ ] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
+- [x] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
+      _Сделано в `fix/backend-hardening` (`4dbfcca`): хелпер `sortedCollections` (по имени, затем ID) в обоих
+      хендлерах; тесты «sorts collections by name» в `TestListCollections`/`TestListArticlesStructured`._
 - [ ] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
 - [ ] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
       запроса/число результатов, псевдотег `title-match` в Tags.
