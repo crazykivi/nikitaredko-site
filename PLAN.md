@@ -64,7 +64,7 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses). Stale-fallback приезжает бесплатно
       в about/uses. _RSS/sitemap — отдельный follow-up (связка baseURL с кэш-ключом)._
 - [ ] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
-- [ ] **Регрессия PR #130: stale-on-notfound в `cachedFetch`** — stale-fallback срабатывает на любую ошибку,
+- [X] сия PR #130: stale-on-notfound в `cachedFetch`** — stale-fallback срабатывает на любую ошибку,
       включая «не найдено» → спрятанный/удалённый About/Uses вечно отдаётся из stale (200). Выровнять по
       семантике `GetArticle`: `errors.Is(err, ErrOutlineNotFound/errAboutNotFound/errUsesNotFound)` → не отдавать
       stale, пробрасывать ошибку. Делать вместе со stale-eviction. Тест: «hidden about → 404 с прогретым stale».
