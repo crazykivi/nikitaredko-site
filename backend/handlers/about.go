@@ -459,9 +459,8 @@ func parseCareerHeader(header string) *CareerStage {
 	parts := strings.Split(header, "|")
 	stage := &CareerStage{Highlights: []string{}}
 
-	if len(parts) >= 1 {
-		stage.Period = strings.TrimSpace(parts[0])
-	}
+	// strings.Split always returns at least one element, so parts[0] is safe.
+	stage.Period = strings.TrimSpace(parts[0])
 	if len(parts) >= 2 {
 		stage.Role = strings.TrimSpace(parts[1])
 	}

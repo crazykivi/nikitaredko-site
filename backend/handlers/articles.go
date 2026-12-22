@@ -962,10 +962,21 @@ func (h *ArticleHandler) getSearchIndex() ([]searchEntry, error) {
 	})
 }
 
+const (
+	// maxSearchQueryLen bounds the query string to keep substring matching cheap.
+	maxSearchQueryLen = 200
+	// maxSearchResults caps the response size for broad queries.
+	maxSearchResults = 50
+)
+
 func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	query := c.Query("q")
 	if query == "" {
 		c.JSON(http.StatusOK, []Article{})
+		return
+	}
+	if len(query) > maxSearchQueryLen {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Query is too long"})
 		return
 	}
 
@@ -1005,6 +1016,10 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 		}
 		return results[i].CreatedAt > results[j].CreatedAt
 	})
+
+	if len(results) > maxSearchResults {
+		results = results[:maxSearchResults]
+	}
 
 	c.JSON(http.StatusOK, results)
 }

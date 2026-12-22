@@ -1136,6 +1136,45 @@ func TestSearchArticles(t *testing.T) {
 		}
 	})
 
+	t.Run("query too long returns 400", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil)
+		longQuery := strings.Repeat("a", maxSearchQueryLen+1)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q="+longQuery, nil)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", w.Code)
+		}
+	})
+
+	t.Run("results capped at maxSearchResults", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, func(h *ArticleHandler) {
+			articles := make([]Article, maxSearchResults+10)
+			for i := range articles {
+				articles[i] = Article{
+					ID:        fmt.Sprintf("a%d", i),
+					Title:     "Go",
+					Content:   "go",
+					CreatedAt: "2025-01-01T00:00:00Z",
+				}
+			}
+			h.cache.Set("public_articles_processed", articles)
+		})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q=go", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []Article
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != maxSearchResults {
+			t.Errorf("len = %d, want %d", len(got), maxSearchResults)
+		}
+	})
+
 	t.Run("api error returns 500", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/collections.list": errorRoute(http.StatusInternalServerError),

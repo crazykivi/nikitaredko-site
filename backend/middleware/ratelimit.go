@@ -1,7 +1,9 @@
 package middleware
 
 import (
+	"math"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -71,7 +73,7 @@ func (rl *IPRateLimiter) Middleware() gin.HandlerFunc {
 		limiter := rl.getLimiter(ip)
 
 		if !limiter.Allow() {
-			c.Header("Retry-After", "60")
+			c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(rl.rate)))
 			c.JSON(http.StatusTooManyRequests, gin.H{
 				"error": "Too many requests. Please slow down.",
 			})
@@ -81,4 +83,19 @@ func (rl *IPRateLimiter) Middleware() gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// retryAfterSeconds returns how many seconds a client should wait before the
+// next request is likely allowed. rate is tokens per second, so a token bucket
+// refills one token every 1/rate seconds. A non-positive rate means no refill
+// is configured, so fall back to a minute.
+func retryAfterSeconds(rate rate.Limit) int {
+	if rate <= 0 {
+		return 60
+	}
+	secs := int(math.Ceil(1.0 / float64(rate)))
+	if secs < 1 {
+		secs = 1
+	}
+	return secs
 }
