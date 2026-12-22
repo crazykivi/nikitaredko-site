@@ -2,6 +2,7 @@ package main
 
 import (
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,40 @@ func TestStaticFilePathNeverEscapesBase(t *testing.T) {
 			t.Errorf("staticFilePath(%q) = %q escapes base %q", p, got, absBase)
 		}
 	}
+}
+
+func TestWarnIfWebhookSecretUnconfigured(t *testing.T) {
+	var buf strings.Builder
+	oldOutput := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(oldOutput) })
+
+	t.Run("empty secret warns", func(t *testing.T) {
+		buf.Reset()
+		t.Setenv("OUTLINE_WEBHOOK_SECRET", "")
+		warnIfWebhookSecretUnconfigured()
+		if !strings.Contains(buf.String(), "OUTLINE_WEBHOOK_SECRET") {
+			t.Errorf("expected warning about missing secret, got %q", buf.String())
+		}
+	})
+
+	t.Run("whitespace-only secret warns", func(t *testing.T) {
+		buf.Reset()
+		t.Setenv("OUTLINE_WEBHOOK_SECRET", "   ")
+		warnIfWebhookSecretUnconfigured()
+		if !strings.Contains(buf.String(), "OUTLINE_WEBHOOK_SECRET") {
+			t.Errorf("expected warning for whitespace-only secret, got %q", buf.String())
+		}
+	})
+
+	t.Run("configured secret is silent", func(t *testing.T) {
+		buf.Reset()
+		t.Setenv("OUTLINE_WEBHOOK_SECRET", "s3cret")
+		warnIfWebhookSecretUnconfigured()
+		if buf.Len() != 0 {
+			t.Errorf("expected no warning, got %q", buf.String())
+		}
+	})
 }
 
 func TestLoadConfig(t *testing.T) {

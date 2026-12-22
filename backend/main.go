@@ -25,6 +25,7 @@ var serveStatic = flag.Bool("s", false, "Serve static files from ./dist")
 
 func main() {
 	loadConfig()
+	warnIfWebhookSecretUnconfigured()
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -183,6 +184,15 @@ func loadConfig() {
 
 	if err := godotenv.Load(); err != nil {
 		log.Println("[Config] .env not found, using system environment variables")
+	}
+}
+
+// warnIfWebhookSecretUnconfigured logs a warning when the webhook secret is
+// not set: without it the webhook endpoint fails closed (503) and cache
+// invalidation relies solely on TTL expiry.
+func warnIfWebhookSecretUnconfigured() {
+	if strings.TrimSpace(os.Getenv("OUTLINE_WEBHOOK_SECRET")) == "" {
+		log.Println("[Config] WARNING: OUTLINE_WEBHOOK_SECRET is not set; webhook invalidation is disabled (fail-closed 503) and cache updates rely on TTL expiry only")
 	}
 }
 
