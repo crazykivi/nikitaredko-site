@@ -42,6 +42,35 @@ var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
 
 const attachmentCacheControl = "public, max-age=3600"
 
+// maxAttachmentSize — максимальный размер проксируемого вложения.
+const maxAttachmentSize = 50 << 20 // 50 MB
+
+// maxCacheableAttachmentSize — вложения больше этого размера отдаются клиенту,
+// но не кэшируются (чтобы не раздувать кэш на маленьком VPS).
+const maxCacheableAttachmentSize = 5 << 20 // 5 MB
+
+// maxConcurrentImageDecodes ограничивает число одновременных декодирований
+// изображений: кадр 64 МП → ~256 МБ RGBA, поэтому без ограничения параллельные
+// запросы могут выесть память на маленьком VPS (decompression-bomb / OOM).
+const maxConcurrentImageDecodes = 4
+
+var imageDecodeSem = make(chan struct{}, maxConcurrentImageDecodes)
+
+var (
+	errAttachmentTooLarge = errors.New("attachment too large")
+	errAttachmentEmpty    = errors.New("empty attachment from upstream")
+)
+
+// attachmentUpstreamError переносит HTTP-статус ответа Outline на вложение,
+// чтобы проксировать его клиенту без раскрытия внутренностей апстрима.
+type attachmentUpstreamError struct {
+	status int
+}
+
+func (e *attachmentUpstreamError) Error() string {
+	return fmt.Sprintf("attachment upstream returned %d", e.status)
+}
+
 // maxOutlineResponseBytes ограничивает размер тела ответа Outline API,
 // чтобы защищаться от раздутого/вредоносного ответа (io.ReadAll без лимита).
 const maxOutlineResponseBytes = 32 << 20 // 32 MiB
@@ -144,6 +173,7 @@ type ArticleHandler struct {
 	allowAllCollections   bool
 	cache                 *cache.Cache
 	httpClient            *http.Client
+	attachmentClient      *http.Client
 	sfGroup               singleflight.Group
 	indexHTML             []byte
 }
@@ -1123,16 +1153,24 @@ func NewArticleHandler(cacheManager *cache.Cache) *ArticleHandler {
 		}
 	}
 
+	transport := &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 20,
+		MaxConnsPerHost:     50,
+		IdleConnTimeout:     90 * time.Second,
+		DisableCompression:  false,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
 	httpClient := &http.Client{
-		Timeout: 15 * time.Second,
-		Transport: &http.Transport{
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 20,
-			MaxConnsPerHost:     50,
-			IdleConnTimeout:     90 * time.Second,
-			DisableCompression:  false,
-			TLSHandshakeTimeout: 5 * time.Second,
-		},
+		Timeout:   15 * time.Second,
+		Transport: transport,
+	}
+	// attachmentClient — отдельный клиент с щедрым таймаутом: общий
+	// httpClient.Timeout=15s обрезает скачивание вложений до 50 МБ на медленном
+	// соединении. Transport общий (пул соединений не дублируется).
+	attachmentClient := &http.Client{
+		Timeout:   120 * time.Second,
+		Transport: transport,
 	}
 
 	indexHTML, err := os.ReadFile("./dist/index.html")
@@ -1151,6 +1189,7 @@ func NewArticleHandler(cacheManager *cache.Cache) *ArticleHandler {
 		allowAllCollections:   len(allowedMap) == 0,
 		cache:                 cacheManager,
 		httpClient:            httpClient,
+		attachmentClient:      attachmentClient,
 		indexHTML:             indexHTML,
 	}
 }
@@ -1192,6 +1231,12 @@ func optimizeImage(body []byte, contentType string) ([]byte, string) {
 		return body, contentType
 	}
 
+	// Ограничиваем одновременные декодирования семафором: каждый кадр до 64 МП
+	// аллоцирует ~256 МБ RGBA, поэтому параллельные запросы не должны декодировать
+	// изображения без ограничения.
+	imageDecodeSem <- struct{}{}
+	defer func() { <-imageDecodeSem }()
+
 	src, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
 		return body, contentType
@@ -1223,6 +1268,120 @@ func optimizeImage(body []byte, contentType string) ([]byte, string) {
 	return buf.Bytes(), newCT
 }
 
+// isSafeAttachmentContentType возвращает true для типов, которые можно отдавать
+// без Content-Security-Policy: sandbox (растровые изображения, PDF, текст).
+// Всё остальное (HTML, SVG, octet-stream, …) отдаётся под sandbox + nosniff,
+// чтобы предотвратить исполнение скриптов из загруженного контента.
+func isSafeAttachmentContentType(contentType string) bool {
+	base := strings.ToLower(contentType)
+	if i := strings.IndexByte(base, ';'); i >= 0 {
+		base = strings.TrimSpace(base[:i])
+	}
+	switch base {
+	case "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp",
+		"image/tiff", "image/avif", "application/pdf", "text/plain":
+		return true
+	}
+	return false
+}
+
+// serveAttachment отдаёт вложение из кэша или только что загруженного,
+// проставляя заголовки безопасности (nosniff всегда; sandbox для небезопасных
+// типов).
+func serveAttachment(c *gin.Context, data *AttachmentCache) {
+	for k, v := range data.Headers {
+		c.Header(k, v)
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	if !isSafeAttachmentContentType(data.ContentType) {
+		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+	}
+	c.Data(http.StatusOK, data.ContentType, data.Body)
+}
+
+// attachmentHTTPClient возвращает клиент для скачивания вложений. Отдельный
+// attachmentClient имеет щедрый таймаут; в тестах может быть не задан — тогда
+// используется общий httpClient.
+func (h *ArticleHandler) attachmentHTTPClient() *http.Client {
+	if h.attachmentClient != nil {
+		return h.attachmentClient
+	}
+	return h.httpClient
+}
+
+// loadAttachment загружает вложение из Outline и оптимизирует изображение.
+// Кэш не заполняет: решение о кэшировании принимает вызывающий (зависит от
+// If-None-Match и размера). Вызывается внутри singleflight, поэтому не
+// привязан к контексту одного запроса (иначе отмена одного запроса сорвала бы
+// общий загрузку для всех ожидающих).
+func (h *ArticleHandler) loadAttachment(id string) (*AttachmentCache, error) {
+	url := h.outlineURL + "/api/attachments.redirect?id=" + id
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+h.apiKey)
+
+	resp, err := h.attachmentHTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, &attachmentUpstreamError{status: resp.StatusCode}
+	}
+
+	limited := io.LimitReader(resp.Body, maxAttachmentSize+1)
+	body, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxAttachmentSize {
+		return nil, errAttachmentTooLarge
+	}
+	if len(body) == 0 {
+		return nil, errAttachmentEmpty
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	body, contentType = optimizeImage(body, contentType)
+
+	sum := sha256.Sum256(body)
+	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))
+
+	headers := map[string]string{
+		"Cache-Control": attachmentCacheControl,
+		"ETag":          etag,
+	}
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		headers["Content-Disposition"] = cd
+	}
+
+	return &AttachmentCache{
+		Body:        body,
+		ContentType: contentType,
+		ETag:        etag,
+		Headers:     headers,
+	}, nil
+}
+
+// writeAttachmentError маппит ошибку загрузки вложения в HTTP-код: статус
+// апстрима проксируется как есть, «too large» → 413, пустое тело/сбой → 502.
+func writeAttachmentError(c *gin.Context, err error) {
+	var upErr *attachmentUpstreamError
+	switch {
+	case errors.As(err, &upErr):
+		c.Status(upErr.status)
+	case errors.Is(err, errAttachmentTooLarge):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Attachment too large"})
+	case errors.Is(err, errAttachmentEmpty):
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Empty attachment from upstream"})
+	default:
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch attachment"})
+	}
+}
+
 func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	id := c.Query("id")
 	if id == "" {
@@ -1235,6 +1394,8 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	}
 
 	cacheKey := "attachment_" + id
+
+	// Попадание в кэш: отдаём с заголовками безопасности; ETag + If-None-Match → 304.
 	if cached, found := h.cache.Get(cacheKey); found {
 		if data, ok := cached.(*AttachmentCache); ok {
 			if data.ETag != "" && c.GetHeader("If-None-Match") == data.ETag {
@@ -1243,79 +1404,40 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 				c.Status(http.StatusNotModified)
 				return
 			}
-			for k, v := range data.Headers {
-				c.Header(k, v)
-			}
-			c.Data(http.StatusOK, data.ContentType, data.Body)
+			serveAttachment(c, data)
 			return
 		}
 		h.cache.Delete(cacheKey)
 	}
 
-	url := h.outlineURL + "/api/attachments.redirect?id=" + id
-	req, err := http.NewRequestWithContext(c.Request.Context(), "GET", url, nil)
+	// Промах кэша: singleflight сворачивает параллельные запросы одного id в один
+	// поход к Outline (thundering herd).
+	result, err, _ := h.sfGroup.Do(cacheKey, func() (interface{}, error) {
+		return h.loadAttachment(id)
+	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create request"})
+		writeAttachmentError(c, err)
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+h.apiKey)
-
-	resp, err := h.httpClient.Do(req)
-	if err != nil {
+	data, ok := result.(*AttachmentCache)
+	if !ok {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch attachment"})
 		return
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		c.Status(resp.StatusCode)
-		return
-	}
-
-	const maxAttachmentSize = 50 << 20 // 50 MB
-
-	limited := io.LimitReader(resp.Body, maxAttachmentSize+1)
-	body, err := io.ReadAll(limited)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to read attachment"})
-		return
-	}
-	if len(body) > maxAttachmentSize {
-		c.JSON(http.StatusGatewayTimeout, gin.H{"error": "Attachment too large"})
-		return
-	}
-	if len(body) == 0 {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Empty attachment from upstream"})
-		return
-	}
-
-	contentType := resp.Header.Get("Content-Type")
-
-	body, contentType = optimizeImage(body, contentType)
-
-	sum := sha256.Sum256(body)
-	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))
-
-	if c.GetHeader("If-None-Match") == etag {
+	// Свежезагруженное вложение с совпадающим If-None-Match → 304 без кэширования.
+	if data.ETag != "" && c.GetHeader("If-None-Match") == data.ETag {
 		c.Header("Cache-Control", attachmentCacheControl)
-		c.Header("ETag", etag)
+		c.Header("ETag", data.ETag)
 		c.Status(http.StatusNotModified)
 		return
 	}
 
-	h.cache.Set(cacheKey, &AttachmentCache{
-		Body:        body,
-		ContentType: contentType,
-		ETag:        etag,
-		Headers: map[string]string{
-			"Cache-Control": attachmentCacheControl,
-			"ETag":          etag,
-		},
-	})
-
-	c.Header("Cache-Control", attachmentCacheControl)
-	c.Header("ETag", etag)
-	c.Data(http.StatusOK, contentType, body)
+	// Кэшируем только вложения ≤ maxCacheableAttachmentSize; большие отдаются как есть.
+	if len(data.Body) <= maxCacheableAttachmentSize {
+		h.cache.Set(cacheKey, data)
+	}
+	serveAttachment(c, data)
 }
 
 // FindPublicArticle ищет статью по ID в публичном списке.
