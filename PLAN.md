@@ -99,7 +99,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       из env (`SITE_URL`) или ключ с хостом. `template.Parse` на каждый промах → `template.Must` на уровне пакета.
 - [ ] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
       генерации. `parseDateForRSS`/`parseDateForSitemap` — фолбэк на `time.Now()` (фейковая дата).
-- [ ] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
+- [x] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
+      _Сделано в `fix/backend-hardening` (`4a428c0`): маркеры в теле больше не проверяются; тесты
+      `TestIsDraft` (маркеры → не draft) + кейс убран из «hidden documents return 404»._
 - [ ] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
 - [ ] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
 - [ ] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
