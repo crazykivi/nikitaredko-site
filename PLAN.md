@@ -124,9 +124,14 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       из скорости лимитера (`retryAfterSeconds`); капы поиска (`maxSearchQueryLen`=200 → 400, `maxSearchResults`=50).
       Псевдотег `title-match` — **не баг, проверено**: используется фронтом для бейджа «title match»
       (`ArticlesLayout.vue:334`), оригинальные Tags статьи не мутируются (копия перед append)._
-- [ ] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
+- [x] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
       OOM на маленьком VPS); `413`/`502` вместо `504` за «too large»; теряется upstream `Content-Disposition`;
-      content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ; EXIF orientation при ресайзе.
+      content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ.
+      _Сделано в `fix/backend-hardening` (`0b577f0`): singleflight по id (`sfGroup.Do`), кэш только ≤5 МБ
+      (`maxCacheableAttachmentSize`), семафор декодирования (`imageDecodeSem`, 4 одновременных), `413` за «too large»,
+      форвард upstream `Content-Disposition`, allowlist безопасных типов + `X-Content-Type-Options: nosniff` +
+      `Content-Security-Policy: sandbox` для небезопасных, отдельный `attachmentClient` с таймаутом 120s на download.
+      EXIF orientation при ресайзе — **отложено** (требует новой зависимости goexif; follow-up)._
 - [ ] **golangci-lint в CI** — отдельный step в `_reusable-tests.yml`; локально `make lint`.
 - [x] **Унификация JSON** — `articles.go` использует `goccy/go-json`, `cache/webhook.go` и др. — `encoding/json`.
       Оставить `encoding/json`, убрать `goccy/go-json` из go.mod. _Сделано в `fix/backend-hardening` (`410b743`):
