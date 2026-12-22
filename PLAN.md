@@ -63,7 +63,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       вместо ~250 строк дублируемого cache+singleflight+corruption-retry (`fetchCollectionsMapSafe`, `fetchAllDocsSafe`,
       `getSearchIndex`, `getPublicArticles` + упрощённые копии в loadAbout/loadUses). Stale-fallback приезжает бесплатно
       в about/uses. _RSS/sitemap — отдельный follow-up (связка baseURL с кэш-ключом)._
-- [ ] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
+- [x] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
+      _Сделано в `fix/backend-stale-eviction`: `FlushContent` чистит stale-копии (кроме вложений); тесты
+      `TestCache_FlushContentClearsStale` + `TestGetArticle_StaleEvictionOnFlushContent`._
 - [X] сия PR #130: stale-on-notfound в `cachedFetch`** — stale-fallback срабатывает на любую ошибку,
       включая «не найдено» → спрятанный/удалённый About/Uses вечно отдаётся из stale (200). Выровнять по
       семантике `GetArticle`: `errors.Is(err, ErrOutlineNotFound/errAboutNotFound/errUsesNotFound)` → не отдавать
