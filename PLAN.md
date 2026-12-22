@@ -98,8 +98,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано в `fix/backend-hardening` (`f7131e0`): `ServeFrontend`/`serveStaticPage` → `no-cache`; `assetsHandler`
       (immutable, 404 на директории, GET+HEAD); `serveStaticFile` (sw.js → `no-cache`, GET+HEAD); тесты
       `TestServeStaticFile`/`TestAssetsHandler` + проверки `Cache-Control` в `TestServeFrontend`/`TestServeStaticPage`._
-- [ ] RSS/sitemap: baseURL из `c.Request.Host` фиксируется на первый запрос (кэш по глобальному ключу). Канонический URL
+- [x] RSS/sitemap: baseURL из `c.Request.Host` фиксируется на первый запрос (кэш по глобальному ключу). Канонический URL
       из env (`SITE_URL`) или ключ с хостом. `template.Parse` на каждый промах → `template.Must` на уровне пакета.
+      _Сделано в `fix/backend-hardening` (`b350e04`): `siteBaseURL` (SITE_URL приоритет, фолбэк схема+хост),
+      `feedCacheKeySuffix` (изоляция кэша по хосту при unset SITE_URL), `template.Must` на уровне пакета;
+      тесты `TestSiteBaseURL`/`TestFeedCacheKeySuffix` + интеграционные кейсы канонического URL и изоляции кэша._
 - [ ] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
       генерации. `parseDateForRSS`/`parseDateForSitemap` — фолбэк на `time.Now()` (фейковая дата).
 - [x] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
