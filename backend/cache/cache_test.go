@@ -191,3 +191,23 @@ func TestCache_FlushContent(t *testing.T) {
 		t.Error("attachment key should survive FlushContent")
 	}
 }
+
+// TestCache_FlushContentClearsStale проверяет, что сброс контента по вебхуку
+// удаляет и stale-копии (иначе скрытая/черновая статья «восстаёт» из stale,
+// когда Outline недоступен). Вложения в stale сохраняются — как и fresh-ключи.
+func TestCache_FlushContentClearsStale(t *testing.T) {
+	c := New()
+
+	c.Set("article_x", "fresh")
+	c.SetStale("article_x", "last-good")
+	c.SetStale("attachment_y", "att-stale")
+
+	c.FlushContent()
+
+	if _, found := c.GetStale("article_x"); found {
+		t.Error("stale content key should be cleared by FlushContent")
+	}
+	if _, found := c.GetStale("attachment_y"); !found {
+		t.Error("stale attachment key should survive FlushContent")
+	}
+}

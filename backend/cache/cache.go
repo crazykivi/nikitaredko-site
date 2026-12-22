@@ -85,9 +85,12 @@ func (c *Cache) GetStale(key string) (interface{}, bool) {
 	return v, ok
 }
 
-// FlushContent удаляет всё закэшированное содержимое, кроме вложений.
-// Вебхук об изменении статьи должен сбросить списки и статьи, но не
+// FlushContent удаляет всё закэшированное содержимое, кроме вложений, включая
+// stale-копии. Вебхук об изменении статьи должен сбросить списки и статьи, но не
 // вложения (они контент-адресуемы и меняются редко).
+//
+// Stale-копии удаляются намеренно: иначе скрытая/черновая статья «восстаёт» из
+// stale, когда Outline недоступен (см. GetArticle stale-fallback).
 func (c *Cache) FlushContent() {
 	items := c.cache.Items() // возвращает копию — безопасно удалять во время итерации
 	removed := 0
@@ -98,7 +101,19 @@ func (c *Cache) FlushContent() {
 		c.cache.Delete(k)
 		removed++
 	}
-	log.Printf("[Cache] Content flushed (%d keys, attachments kept)", removed)
+
+	c.staleMu.Lock()
+	staleRemoved := 0
+	for k := range c.stale {
+		if strings.HasPrefix(k, attachmentKeyPrefix) {
+			continue
+		}
+		delete(c.stale, k)
+		staleRemoved++
+	}
+	c.staleMu.Unlock()
+
+	log.Printf("[Cache] Content flushed (%d keys, %d stale, attachments kept)", removed, staleRemoved)
 }
 func (c *Cache) Keys() []string {
 	items := c.cache.Items()
