@@ -231,9 +231,13 @@ func TestGetArticle(t *testing.T) {
 		}
 	})
 
-	t.Run("not found via http 404", func(t *testing.T) {
+	t.Run("not found via http 404 with not_found marker", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.info": errorRoute(http.StatusNotFound),
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
 		})
 		h := newHTTPTestHandler(t, mock)
 		w := doGetArticle(t, h, "missing")
@@ -242,6 +246,19 @@ func TestGetArticle(t *testing.T) {
 		}
 		if !strings.Contains(w.Body.String(), "Article not found") {
 			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("http 404 without not_found marker is 502", func(t *testing.T) {
+		// Голый 404 (например, от reverse-proxy при неверном OUTLINE_API_URL)
+		// не должен маскироваться под «ресурс не найден» — это ошибка апстрима.
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusNotFound),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "missing")
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502 (bare 404 must not be masked as not-found)", w.Code)
 		}
 	})
 
@@ -441,7 +458,9 @@ func TestGetArticle_StaleFallback(t *testing.T) {
 			case fail500:
 				http.Error(w, "upstream failure", http.StatusInternalServerError)
 			case fail404:
-				http.Error(w, "not found", http.StatusNotFound)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
 			default:
 				okData(w, OutlineDocument{
 					ID:           "a1",

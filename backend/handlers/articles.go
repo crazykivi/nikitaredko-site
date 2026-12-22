@@ -42,6 +42,10 @@ var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
 
 const attachmentCacheControl = "public, max-age=3600"
 
+// maxOutlineResponseBytes ограничивает размер тела ответа Outline API,
+// чтобы защищаться от раздутого/вредоносного ответа (io.ReadAll без лимита).
+const maxOutlineResponseBytes = 32 << 20 // 32 MiB
+
 // defaultImageMaxWidth — максимальная ширина проксируемых изображений.
 // Изображения шире этого значения уменьшаются на бэкенде.
 const defaultImageMaxWidth = 1600
@@ -232,13 +236,20 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxOutlineResponseBytes))
 	if err != nil {
 		return nil, err
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrOutlineNotFound
+		// Настоящий 404 Outline несёт маркер not_found в теле. Голый 404
+		// (например, от reverse-proxy при неверном OUTLINE_API_URL) не должен
+		// маскироваться под «ресурс не найден» — это ошибка апстрима.
+		if isNotFoundBody(respBody) {
+			return nil, ErrOutlineNotFound
+		}
+		log.Printf("Outline API returned unexpected 404 for %s (check OUTLINE_API_URL)", endpoint)
+		return nil, fmt.Errorf("outline API returned unexpected 404")
 	}
 
 	var outlineResp OutlineResponse
@@ -249,8 +260,7 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	if !outlineResp.OK {
 		log.Printf("Outline API error: %s", string(respBody))
 
-		if bytes.Contains(respBody, []byte("not_found")) ||
-			bytes.Contains(respBody, []byte("Not Found")) {
+		if isNotFoundBody(respBody) {
 			return nil, ErrOutlineNotFound
 		}
 
@@ -258,6 +268,13 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	}
 
 	return outlineResp.Data, nil
+}
+
+// isNotFoundBody определяет, что тело ответа Outline указывает на отсутствующий
+// ресурс (настоящий 404), а не на ошибку конфигурации/прокси.
+func isNotFoundBody(body []byte) bool {
+	return bytes.Contains(body, []byte("not_found")) ||
+		bytes.Contains(body, []byte("Not Found"))
 }
 
 func (h *ArticleHandler) isHidden(doc OutlineDocument) bool {
