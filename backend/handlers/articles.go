@@ -666,9 +666,31 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	id := c.Param("id")
 	cacheKey := "article_" + id
 	if cached, found := h.cache.Get(cacheKey); found {
-		log.Printf("[Cache] HIT: %s", cacheKey)
-		c.JSON(http.StatusOK, cached)
-		return
+		article, ok := cached.(Article)
+		if !ok {
+			log.Printf("[Cache] CORRUPTED: %s (type %T), refetching", cacheKey, cached)
+			h.cache.Delete(cacheKey)
+		} else {
+			// Re-validate access: the article may have been unpublished/archived/
+			// drafted since it was cached. Without the Outline webhook firing, the
+			// cache would otherwise serve a hidden article for the whole TTL.
+			servable, err := h.isArticleServable(c.Request.Context(), id)
+			switch {
+			case err != nil:
+				// Outline unavailable — serve the cached copy for resilience.
+				log.Printf("[Cache] HIT (revalidation failed, serving cached): %s", cacheKey)
+				c.JSON(http.StatusOK, article)
+				return
+			case servable:
+				log.Printf("[Cache] HIT (revalidated): %s", cacheKey)
+				c.JSON(http.StatusOK, article)
+				return
+			default:
+				log.Printf("[Cache] HIT but article no longer servable: %s", cacheKey)
+				c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
+				return
+			}
+		}
 	}
 	log.Printf("[Cache] MISS: %s", cacheKey)
 
@@ -727,6 +749,29 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	h.cache.Set(cacheKey, article)
 	h.cache.SetStale(cacheKey, article)
 	c.JSON(http.StatusOK, article)
+}
+
+// isArticleServable проверяет, что документ по-прежнему публично отдаётся
+// (не скрыт/не черновик и в разрешённой коллекции). Используется при cache-hit,
+// чтобы скрытая статья не отдавалась из кэша, пока вебхук её не сбросил.
+func (h *ArticleHandler) isArticleServable(ctx context.Context, id string) (bool, error) {
+	body := map[string]interface{}{"id": id}
+	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
+	if err != nil {
+		return false, err
+	}
+	var doc OutlineDocument
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return false, err
+	}
+	if doc.ID == "" {
+		return false, nil
+	}
+	allowed, _, err := h.canServeDocument(doc)
+	if err != nil {
+		return false, err
+	}
+	return allowed, nil
 }
 
 func (h *ArticleHandler) canServeDocument(doc OutlineDocument) (bool, string, error) {

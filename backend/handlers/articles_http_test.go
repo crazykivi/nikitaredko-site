@@ -400,13 +400,15 @@ func TestGetArticle(t *testing.T) {
 		}
 	})
 
-	t.Run("cache hit skips api", func(t *testing.T) {
+	t.Run("cache hit serves cached content when outline unavailable", func(t *testing.T) {
+		// Re-validation делает documents.info; маршрута нет → 404 → ошибка.
+		// Тогда закэшированная копия отдаётся для резильентности, а не 502.
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("article_cached", Article{ID: "cached", Title: "From Cache", Excerpt: "e"})
 		w := doGetArticle(t, h, "cached")
 		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", w.Code)
+			t.Fatalf("status = %d, want 200 (cached served when outline unavailable)", w.Code)
 		}
 		var art Article
 		if err := json.Unmarshal(w.Body.Bytes(), &art); err != nil {
@@ -414,9 +416,6 @@ func TestGetArticle(t *testing.T) {
 		}
 		if art.Title != "From Cache" {
 			t.Errorf("Title = %q, want From Cache", art.Title)
-		}
-		if mock.total() != 0 {
-			t.Errorf("upstream calls = %d, want 0", mock.total())
 		}
 	})
 }
@@ -506,6 +505,69 @@ func TestGetArticle_StaleEvictionOnFlushContent(t *testing.T) {
 	if w.Code == http.StatusOK {
 		t.Fatalf("status = %d, want non-200; stale must not resurrect hidden article; body=%s", w.Code, w.Body.String())
 	}
+}
+
+// TestGetArticle_HiddenInvalidationLifecycle воспроизводит баг: опубликованная
+// статья показывается на сайте, затем в Outline её скрывают (archive/draft).
+// Если вебхук не сработал (секрет не настроен / вебхук не создан / доставка
+// упала), кэш статьи не сбрасывается и GetArticle на cache-hit отдаёт скрытую
+// статью с 200 в течение всего TTL. Ожидаемое поведение: скрытая статья → 404,
+// независимо от того, сработал вебхук или нет.
+func TestGetArticle_HiddenInvalidationLifecycle(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+
+	var mu sync.Mutex
+	doc := OutlineDocument{
+		ID:           "art-1",
+		Title:        "Public article",
+		Text:         "body text",
+		CollectionID: "coll-1",
+		PublishedAt:  &pub,
+	}
+	setArchived := func(archivedAt *string) {
+		mu.Lock()
+		doc.ArchivedAt = archivedAt
+		mu.Unlock()
+	}
+
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			d := doc
+			mu.Unlock()
+			okData(w, d)
+		},
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "coll-1", Name: "Blog"}),
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	t.Run("published article is served", func(t *testing.T) {
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
+			t.Fatalf("published: got %d, want 200; body=%s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("hidden article returns 404 after webhook flush", func(t *testing.T) {
+		setArchived(&archived)
+		h.cache.FlushContent() // имитация вебхука Outline
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusNotFound {
+			t.Fatalf("hidden after flush: got %d, want 404; body=%s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("hidden article returns 404 even without webhook flush", func(t *testing.T) {
+		// Вернуть в публичный доступ и прогреть кэш заново.
+		setArchived(nil)
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
+			t.Fatalf("republished: got %d, want 200; body=%s", w.Code, w.Body.String())
+		}
+		// Скрыть снова БЕЗ сброса кэша — вебхук не сработал.
+		setArchived(&archived)
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusNotFound {
+			t.Fatalf("hidden without flush: got %d, want 404 (stale cache served hidden article); body=%s", w.Code, w.Body.String())
+		}
+	})
 }
 
 func TestCanServeDocument(t *testing.T) {
