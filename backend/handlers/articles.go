@@ -31,6 +31,13 @@ import (
 )
 
 var ErrOutlineNotFound = errors.New("outline resource not found")
+
+// Sentinel-ошибки загрузки статьи: позволяют вызывающему маппить причину
+// промаха кэша в конкретный HTTP-код, не раскрывая внутренности.
+var (
+	errArticleParse  = errors.New("parse article response")
+	errArticleVerify = errors.New("verify article access")
+)
 var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
 
 const attachmentCacheControl = "public, max-age=3600"
@@ -694,15 +701,23 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	}
 	log.Printf("[Cache] MISS: %s", cacheKey)
 
-	body := map[string]interface{}{
-		"id": id,
-	}
-	data, err := h.callOutlineAPI(c.Request.Context(), "/api/documents.info", body)
+	// singleflight: параллельные запросы одной статьи делают один вызов
+	// documents.info, а не N. Контекст намеренно detached (Background):
+	// результат общий для всех ожидающих и не зависит от отмены первого
+	// вызывающего; httpClient.Timeout (15s) ограничивает ожидание.
+	result, err, _ := h.sfGroup.Do(cacheKey, func() (interface{}, error) {
+		return h.loadArticle(context.Background(), id)
+	})
 	if err != nil {
-		if errors.Is(err, ErrOutlineNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{
-				"error": "Article not found",
-			})
+		switch {
+		case errors.Is(err, ErrOutlineNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
+			return
+		case errors.Is(err, errArticleParse):
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to parse article"})
+			return
+		case errors.Is(err, errArticleVerify):
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify article"})
 			return
 		}
 		if article, ok := staleFallback[Article](h.cache, cacheKey); ok {
@@ -710,45 +725,50 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 			c.JSON(http.StatusOK, article)
 			return
 		}
-		c.JSON(http.StatusBadGateway, gin.H{
-			"error": "Failed to fetch article",
-		})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch article"})
 		return
+	}
+
+	article, ok := result.(Article)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch article"})
+		return
+	}
+	c.JSON(http.StatusOK, article)
+}
+
+// loadArticle загружает статью из Outline, проверяет доступ и кладёт в кэш
+// (fresh + stale). Ошибки нормализованы в sentinel-типы (ErrOutlineNotFound,
+// errArticleParse, errArticleVerify) либо пробрасываются как есть, чтобы
+// вызывающий мог маппить их в HTTP-коды и решать про stale-fallback.
+func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, error) {
+	cacheKey := "article_" + id
+	body := map[string]interface{}{"id": id}
+	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
+	if err != nil {
+		return Article{}, err
 	}
 
 	var doc OutlineDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{
-			"error": "Failed to parse article",
-		})
-		return
+		return Article{}, errArticleParse
 	}
 	if doc.ID == "" {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Article not found",
-		})
-		return
+		return Article{}, ErrOutlineNotFound
 	}
 
 	allowed, collectionName, err := h.canServeDocument(doc)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to verify article",
-		})
-		return
+		return Article{}, errArticleVerify
 	}
 	if !allowed {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Article not found",
-		})
-		return
+		return Article{}, ErrOutlineNotFound
 	}
 
 	article := h.mapToArticle(doc, collectionName, 0)
-
 	h.cache.Set(cacheKey, article)
 	h.cache.SetStale(cacheKey, article)
-	c.JSON(http.StatusOK, article)
+	return article, nil
 }
 
 // isArticleServable проверяет, что документ по-прежнему публично отдаётся

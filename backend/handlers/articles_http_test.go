@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/singleflight"
@@ -568,6 +569,49 @@ func TestGetArticle_HiddenInvalidationLifecycle(t *testing.T) {
 			t.Fatalf("hidden without flush: got %d, want 404 (stale cache served hidden article); body=%s", w.Code, w.Body.String())
 		}
 	})
+}
+
+// TestGetArticle_Singleflight проверяет, что параллельные запросы одной
+// статьи на холодном кэше делают один вызов documents.info, а не N.
+func TestGetArticle_Singleflight(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(100 * time.Millisecond)
+			okData(w, OutlineDocument{
+				ID: "a1", Title: "Hello", Text: "body",
+				PublishedAt: &pub, CollectionID: "c1",
+			})
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	// Общий engine (gin безопасен для конкурентного ServeHTTP); SetMode
+	// вызываем один раз до горутин, чтобы не было гонки на глобальной переменной.
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/articles/:id", h.GetArticle)
+
+	const n = 10
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/articles/a1", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Errorf("documents.info calls = %d, want 1 (singleflight should coalesce)", got)
+	}
 }
 
 func TestCanServeDocument(t *testing.T) {
