@@ -103,8 +103,12 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано в `fix/backend-hardening` (`b350e04`): `siteBaseURL` (SITE_URL приоритет, фолбэк схема+хост),
       `feedCacheKeySuffix` (изоляция кэша по хосту при unset SITE_URL), `template.Must` на уровне пакета;
       тесты `TestSiteBaseURL`/`TestFeedCacheKeySuffix` + интеграционные кейсы канонического URL и изоляции кэша._
-- [ ] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
+- [x] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
       генерации. `parseDateForRSS`/`parseDateForSitemap` — фолбэк на `time.Now()` (фейковая дата).
+      _Сделано в `fix/backend-hardening` (`d3c0d49`): lastmod статей из `documentRecencyKey` (updatedAt, фолбэк
+      createdAt), статические страницы без lastmod, битая дата → lastmod/pubDate опускаются; тесты
+      `TestParseDateForSitemap_Invalid`, «article lastmod uses updatedAt when present», «invalid date omits
+      lastmod», `TestParseDateForRSS_InvalidDate`/`_EmptyString`._
 - [x] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
       _Сделано в `fix/backend-hardening` (`4a428c0`): маркеры в теле больше не проверяются; тесты
       `TestIsDraft` (маркеры → не draft) + кейс убран из «hidden documents return 404»._
