@@ -118,8 +118,12 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [x] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
       _Сделано в `fix/backend-hardening` (`ba7b46c`): `typeRules` — упорядоченный слайс (специфичные типы раньше
       генерического `work`); тест-кейсы пересечения паттернов в `TestNormalizeStageType`/`TestGuessStageType`._
-- [ ] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
+- [x] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
       запроса/число результатов, псевдотег `title-match` в Tags.
+      _Сделано в `fix/backend-hardening` (`0f6e2bc`): убран избыточный `if len(parts) >= 1`; `Retry-After` вычисляется
+      из скорости лимитера (`retryAfterSeconds`); капы поиска (`maxSearchQueryLen`=200 → 400, `maxSearchResults`=50).
+      Псевдотег `title-match` — **не баг, проверено**: используется фронтом для бейджа «title match»
+      (`ArticlesLayout.vue:334`), оригинальные Tags статьи не мутируются (копия перед append)._
 - [ ] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
       OOM на маленьком VPS); `413`/`502` вместо `504` за «too large»; теряется upstream `Content-Disposition`;
       content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ; EXIF orientation при ресайзе.
