@@ -246,6 +246,12 @@ func TestNormalizeStageType(t *testing.T) {
 		// Intersection: matches both "фриланс" (freelance) and "работ" (work).
 		// Specific markers win over the generic "work" fallback.
 		{"фриланс-работа", "freelance"},
+		// Generic "проект" marker must not override explicit markers.
+		{"Работа над проектом", "work"},
+		{"учебный проект", "education"},
+		{"open source проект", "opensource"},
+		{"фриланс-проект", "freelance"},
+		{"личный проект", "pet"},
 	}
 
 	for _, tt := range tests {
@@ -271,6 +277,8 @@ func TestGuessStageType(t *testing.T) {
 		// Intersection: role matches "работ" (work), company matches "фриланс"
 		// (freelance). Specific markers win over the generic "work" fallback.
 		{"Freelance beats work", "Разработчик", "фриланс", "freelance"},
+		{"Work beats generic project marker", "Работа над проектом", "", "work"},
+		{"Project marker alone means pet", "Проект X", "", "pet"},
 	}
 
 	for _, tt := range tests {

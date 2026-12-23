@@ -241,18 +241,20 @@ func renderAboutStaticHTML(resp AboutResponse) string {
 // typeRules maps a stage type to its matching patterns. It is an ordered
 // slice (not a map) so pattern matching is deterministic: when a string
 // matches patterns of several types, the first rule in this order wins.
-// "work" is the generic fallback (guessStageType returns it when nothing
-// matches), so it is checked last and more specific markers take priority.
+// Explicit markers are checked first; the generic "проект" marker is a
+// fallback so "Работа над проектом" stays work while "Личный проект" is pet.
+// guessStageType still falls back to "work" when nothing matches.
 var typeRules = []struct {
 	Type     string
 	Patterns []string
 }{
-	{"pet", []string{"pet", "пет", "проект", "personal", "инди", "свои"}},
 	{"freelance", []string{"freelance", "фриланс"}},
 	{"education", []string{"study", "education", "уч", "стаж", "колледж", "универ"}},
 	{"opensource", []string{"opensource", "open source", "github", "контрибуц"}},
 	{"community", []string{"community", "сообщество", "митап", "доклад"}},
+	{"pet", []string{"pet", "пет", "personal", "инди", "свои"}},
 	{"work", []string{"work", "job", "работ", "служба"}},
+	{"pet", []string{"проект"}},
 }
 
 func parseAboutMarkdown(content string) AboutResponse {
