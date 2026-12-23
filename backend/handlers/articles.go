@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/image/draw"
 	"golang.org/x/sync/singleflight"
@@ -1156,7 +1157,7 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 		c.JSON(http.StatusOK, []Article{})
 		return
 	}
-	if len(query) > maxSearchQueryLen {
+	if utf8.RuneCountInString(query) > maxSearchQueryLen {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Query is too long"})
 		return
 	}

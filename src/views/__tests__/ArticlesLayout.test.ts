@@ -129,6 +129,16 @@ describe('ArticlesLayout', () => {
         wrapper.unmount()
     })
 
+    it('caps search input at the backend query limit', async () => {
+        ;(getArticlesStructured as any).mockResolvedValue(collectionsFixture)
+        const wrapper = mountLayout()
+        await flushPromises()
+
+        const input = wrapper.find('input[placeholder="Поиск по статьям..."]')
+        expect(input.attributes('maxlength')).toBe('200')
+        wrapper.unmount()
+    })
+
     it('expands collection and toggles articles visibility', async () => {
         ;(getArticlesStructured as any).mockResolvedValue(collectionsFixture)
         const wrapper = mountLayout()

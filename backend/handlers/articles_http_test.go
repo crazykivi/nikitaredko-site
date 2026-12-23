@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -1411,6 +1412,30 @@ func TestSearchArticles(t *testing.T) {
 		}, http.MethodGet, "/api/articles/search?q="+longQuery, nil)
 		if w.Code != http.StatusBadRequest {
 			t.Fatalf("status = %d, want 400", w.Code)
+		}
+	})
+
+	t.Run("query limit counts runes, not bytes", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			query string
+			want  int
+		}{
+			{"cyrillic within limit", strings.Repeat("я", maxSearchQueryLen), http.StatusOK},
+			{"cyrillic over limit", strings.Repeat("я", maxSearchQueryLen+1), http.StatusBadRequest},
+			{"emoji within limit", strings.Repeat("😀", maxSearchQueryLen), http.StatusOK},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newHTTPTestHandler(t, nil, seedArticles)
+				target := "/api/articles/search?" + url.Values{"q": {tc.query}}.Encode()
+				w := performRequest(t, func(r *gin.Engine) {
+					r.GET("/api/articles/search", h.SearchArticles)
+				}, http.MethodGet, target, nil)
+				if w.Code != tc.want {
+					t.Fatalf("status = %d, want %d", w.Code, tc.want)
+				}
+			})
 		}
 	})
 
