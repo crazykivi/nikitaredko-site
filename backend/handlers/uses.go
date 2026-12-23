@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
@@ -53,8 +54,11 @@ func NewUsesHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) *
 
 var errUsesNotFound = errors.New("uses page not found in Outline")
 
-func (h *UsesHandler) loadUses(ctx context.Context) (UsesResponse, error) {
+func (h *UsesHandler) loadUses(_ context.Context) (UsesResponse, error) {
 	return cachedFetch(h.cache, &h.sfGroup, "uses_page", func() (UsesResponse, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
 		var doc OutlineDocument
 		var err error
 

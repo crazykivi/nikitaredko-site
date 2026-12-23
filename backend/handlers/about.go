@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/yuin/goldmark"
@@ -70,8 +71,11 @@ func NewAboutHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) 
 
 var errAboutNotFound = errors.New("about page not found in Outline")
 
-func (h *AboutHandler) loadAbout(ctx context.Context) (AboutResponse, error) {
+func (h *AboutHandler) loadAbout(_ context.Context) (AboutResponse, error) {
 	return cachedFetch(h.cache, &h.sfGroup, "about_page", func() (AboutResponse, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
 		var doc OutlineDocument
 		var err error
 
