@@ -753,6 +753,10 @@ const articleRevalidateInterval = 30 * time.Second
 // ходить в Outline.
 const articlePageNotFoundTTL = 60 * time.Second
 
+// articlePageNotFoundCacheLimit ограничивает размер карты негативного кэша,
+// чтобы поток случайных URL не раздувал память процесса.
+const articlePageNotFoundCacheLimit = 1024
+
 func (h *ArticleHandler) currentTime() time.Time {
 	if h.now != nil {
 		return h.now()
@@ -805,7 +809,26 @@ func (h *ArticleHandler) markPageNotFound(id string) {
 	if h.pageNotFoundUntil == nil {
 		h.pageNotFoundUntil = make(map[string]time.Time)
 	}
-	h.pageNotFoundUntil[id] = h.currentTime().Add(articlePageNotFoundTTL)
+	now := h.currentTime()
+	if _, exists := h.pageNotFoundUntil[id]; !exists && len(h.pageNotFoundUntil) >= articlePageNotFoundCacheLimit {
+		for k, until := range h.pageNotFoundUntil {
+			if !now.Before(until) {
+				delete(h.pageNotFoundUntil, k)
+			}
+		}
+		for len(h.pageNotFoundUntil) >= articlePageNotFoundCacheLimit {
+			var oldestKey string
+			var oldestUntil time.Time
+			for k, until := range h.pageNotFoundUntil {
+				if oldestKey == "" || until.Before(oldestUntil) {
+					oldestKey = k
+					oldestUntil = until
+				}
+			}
+			delete(h.pageNotFoundUntil, oldestKey)
+		}
+	}
+	h.pageNotFoundUntil[id] = now.Add(articlePageNotFoundTTL)
 }
 
 func (h *ArticleHandler) GetArticle(c *gin.Context) {

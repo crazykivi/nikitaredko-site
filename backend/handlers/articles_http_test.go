@@ -2261,4 +2261,21 @@ func TestResolveArticlePage(t *testing.T) {
 			t.Errorf("documents.info calls = %d, want 1 (singleflight should coalesce)", got)
 		}
 	})
+
+	t.Run("negative cache size is bounded", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedOther)
+		const limit = 1024
+		for i := 0; i < limit+50; i++ {
+			h.markPageNotFound(fmt.Sprintf("missing-%d", i))
+		}
+		h.stateMu.Lock()
+		size := len(h.pageNotFoundUntil)
+		h.stateMu.Unlock()
+		if size > limit {
+			t.Errorf("negative cache size = %d, want <= %d", size, limit)
+		}
+		if !h.isPageNotFoundCached(fmt.Sprintf("missing-%d", limit+49)) {
+			t.Error("latest missing id should remain negatively cached")
+		}
+	})
 }
