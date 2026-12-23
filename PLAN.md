@@ -25,6 +25,43 @@ singleflight в docs/collections/OG — всё это уже хорошо.
   stale-eviction, GetArticle singleflight, таймауты http.Server, soft-404, cache-политики, attachments, golangci-lint в CI.
 - ⏭️ **Следующая задача — PR 3** (распил раздутых файлов), затем PR 4 (фронтенд).
 
+### Ревью PR #137 / #138 (P1–P6 + мелочи)
+
+- [x] **P1 — cache-hit ревалидация ходила в Outline на каждый запрос**: `a4a6121` — per-article `verifiedAt`
+      с окном 30с, singleflight `verify:<key>`, бэкофф при недоступности Outline (отдаём кэш); тесты
+      `TestGetArticle_HitRevalidationThrottled`, `TestGetArticle_HitRevalidationSingleflightAndBackoff`.
+- [x] **P2 — скрытая/удалённая статья воскресала из stale**: `47476d6` — `ErrOutlineNotFound` на hit-revalidation
+      и на miss вытесняет fresh+stale и сбрасывает `verifiedAt`; stale используется только при недоступности
+      Outline; тесты `TestGetArticle_HitRevalidationEvictsUnservable`, `TestGetArticle_MissNotFoundEvictsStale`,
+      `TestGetArticle_StaleFallback` (404 не маскируется stale).
+- [x] **P3 — `WriteTimeout` 15с обрывал скачивание больших вложений**: `053e1de` — `WriteTimeout` 3м
+      (хватает на 120с клиентского таймаута + 50 МБ ответа); тест `TestNewHTTPServerTimeouts`.
+- [x] **P4 — мягкие 404/амплификация на `/articles/<id>`**: `2a7849b` — валидация id
+      (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, без `..`), ветка `/articles/<id>` раньше dotted-path,
+      singleflight и негативный кэш 404 на 60с; `553011e` — негативный кэш ограничен 1024 записями;
+      тесты в `main_test.go` и `articles_http_test.go`.
+- [x] **P5 — установка golangci-lint из исходников в CI и PR на стековые ветки без тестов**: `9c93e6d` —
+      официальный `golangci/golangci-lint-action@v10.0.0` (`version: v2.16.0`, `working-directory: backend`),
+      убран фильтр `pull_request.branches`, добавлен завершающий newline в `backend/.golangci.yml`.
+- [x] **P6 — вебхук сбрасывал весь контент при изменении одной статьи**: `c192ade` (PR #137) —
+      `InvalidateDocument` чистит только `article_<id>`, `og_<id>` и производные ключи списков/поиска/RSS/sitemap/
+      about/uses, сохраняя вложения и остальные статьи; события коллекций/без id/неизвестные — `FlushContent`.
+- [x] **Мелочь — лимит поиска в байтах и отсутствие `maxlength` у поля**: `de414c6` — `utf8.RuneCountInString`,
+      `maxlength="200"`; тесты на кириллицу/эмодзи и компонентный тест.
+- [x] **Мелочь — общий маркер `проект` перебивал явные типы стадий**: `b5047d4` — порядок правил
+      «специфичные маркеры → work → общий `проект`», тесты на «Работа над проектом», «учебный проект»,
+      «open source проект», «фриланс-проект», «личный проект».
+- [x] **Мелочь — ожидание семафора декодирования изображений без таймаута**: `ba97b96` — `optimizeImage(ctx, ...)`
+      ждёт слот не дольше 5с или до отмены контекста, при таймауте отдаёт оригинал; детерминированный тест
+      с отменённым контекстом.
+- [x] **Мелочь — 401/403 Outline проксировались клиенту как есть**: `6c34392` — ошибки авторизации апстрима
+      для вложений маппятся в 502, 404 проксируется; тесты обновлены.
+- [x] **Мелочь — `isDraft` больше не смотрит на `[draft]`/`[wip]` в теле**: **не баг, проверено** — маркеры
+      убраны намеренно (`678a7e7`), чтобы статья про фичу не скрывала себя; существующие документы Outline
+      с такими маркерами в теле нужно один раз проверить вручную в проде.
+- [x] **Мелочь — ключи кэша RSS/sitemap зависят от хоста при пустом `SITE_URL`**: **не баг, проверено** —
+      изоляция по хосту намеренная; в проде задать канонический `SITE_URL` (см. план на завтра).
+
 ### План на завтра
 
 1. Дождаться CI на PR остатка бэкенд-надёжности; красный — чинить в `fix/backend-hardening`.
