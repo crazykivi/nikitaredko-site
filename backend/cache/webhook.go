@@ -125,6 +125,15 @@ func (c *Cache) handleEvent(event OutlineWebhookEvent) {
 	case "document", "collection":
 		switch event.Action {
 		case "create", "update", "delete", "publish", "unpublish", "archive", "unarchive":
+			if event.Model == "document" {
+				var doc DocumentData
+				if err := json.Unmarshal(event.Data, &doc); err == nil && strings.TrimSpace(doc.ID) != "" {
+					log.Printf("[Webhook] Invalidating document cache for %s %s (id: %s)",
+						event.Model, event.Action, doc.ID)
+					c.InvalidateDocument(strings.TrimSpace(doc.ID))
+					return
+				}
+			}
 			log.Printf("[Webhook] Invalidating content cache for %s %s", event.Model, event.Action)
 			c.FlushContent()
 			return
