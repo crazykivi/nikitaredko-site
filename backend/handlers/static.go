@@ -206,7 +206,13 @@ func (h *ArticleHandler) ServeArticlesPage(c *gin.Context) {
 		page = parsed
 	}
 	totalPages := (total + articlesListPageSize - 1) / articlesListPageSize
-	if totalPages > 0 && page > totalPages {
+	if totalPages < 1 {
+		totalPages = 1
+	}
+	if page < 1 {
+		page = 1
+	}
+	if page > totalPages {
 		page = totalPages
 	}
 
