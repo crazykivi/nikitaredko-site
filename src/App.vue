@@ -17,6 +17,7 @@ import OfflineBanner from './components/OfflineBanner.vue'
 import UpdateToast from './components/UpdateToast.vue'
 import BlockBreakOverlay from './components/BlockBreakOverlay.vue'
 import MinecraftDepthBackground from './components/MinecraftDepthBackground.vue'
+import PetCompanion from './components/PetCompanion.vue'
 
 const { mode } = useTheme()
 useCaveSounds(mode)
@@ -56,6 +57,7 @@ onMounted(async () => {
     <UpdateToast />
     <BlockBreakOverlay />
     <CommandPalette />
+    <PetCompanion />
   </div>
 </template>
 
