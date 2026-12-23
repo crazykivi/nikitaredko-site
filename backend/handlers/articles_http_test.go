@@ -432,6 +432,109 @@ func TestGetArticle(t *testing.T) {
 	})
 }
 
+// TestGetArticle_HitRevalidationThrottled проверяет, что повторный cache-hit
+// в пределах окна ревалидации не ходит в Outline: доступ уже проверен, а
+// documents.info не должен вызываться на каждый запрос статьи.
+func TestGetArticle_HitRevalidationThrottled(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": infoRoute(OutlineDocument{
+			ID: "a1", Title: "Hello", Text: "Body", PublishedAt: &pub, CollectionID: "c1",
+		}),
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	for i := 0; i < 3; i++ {
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+			t.Fatalf("request %d status = %d, want 200", i+1, w.Code)
+		}
+	}
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Errorf("documents.info calls = %d, want 1 (hits within revalidation window must not call Outline)", got)
+	}
+}
+
+// TestGetArticle_HitRevalidationSingleflightAndBackoff проверяет, что при
+// истёкшем окне ревалидации параллельные cache-hit'ы сворачиваются в один
+// поход в Outline, а ошибка Outline не приводит к повторным походам на каждый
+// запрос — кэшированная копия отдаётся, ретрай откладывается на окно.
+func TestGetArticle_HitRevalidationSingleflightAndBackoff(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	var mu sync.Mutex
+	fail := false
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			shouldFail := fail
+			mu.Unlock()
+			if shouldFail {
+				time.Sleep(50 * time.Millisecond)
+				http.Error(w, "outline down", http.StatusInternalServerError)
+				return
+			}
+			okData(w, OutlineDocument{
+				ID: "a1", Title: "Hello", Text: "Body", PublishedAt: &pub, CollectionID: "c1",
+			})
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+		t.Fatalf("warmup status = %d, want 200", w.Code)
+	}
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Fatalf("warmup documents.info calls = %d, want 1", got)
+	}
+
+	now = now.Add(articleRevalidateInterval + time.Second)
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/articles/:id", h.GetArticle)
+
+	const n = 10
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make(chan int, n)
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/articles/a1", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			errs <- w.Code
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for code := range errs {
+		if code != http.StatusOK {
+			t.Errorf("status = %d, want 200 (cached copy when outline fails)", code)
+		}
+	}
+	if got := mock.count("/api/documents.info"); got != 2 {
+		t.Errorf("documents.info calls = %d, want 2 (1 warmup + 1 coalesced revalidation)", got)
+	}
+
+	// Следующий cache-hit в пределах окна не должен снова идти в Outline.
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+		t.Fatalf("after failed revalidation status = %d, want 200", w.Code)
+	}
+	if got := mock.count("/api/documents.info"); got != 2 {
+		t.Errorf("documents.info calls = %d, want 2 (backoff after failed revalidation)", got)
+	}
+}
+
 func TestGetArticle_StaleFallback(t *testing.T) {
 	pub := "2025-02-01T00:00:00Z"
 
@@ -555,6 +658,8 @@ func TestGetArticle_HiddenInvalidationLifecycle(t *testing.T) {
 		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "coll-1", Name: "Blog"}),
 	})
 	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
 
 	t.Run("published article is served", func(t *testing.T) {
 		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
@@ -576,7 +681,9 @@ func TestGetArticle_HiddenInvalidationLifecycle(t *testing.T) {
 		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
 			t.Fatalf("republished: got %d, want 200; body=%s", w.Code, w.Body.String())
 		}
-		// Скрыть снова БЕЗ сброса кэша — вебхук не сработал.
+		// Скрыть снова БЕЗ сброса кэша — вебхук не сработал. Ревалидация
+		// троттлится, поэтому спустя окно ревалидации скрытая статья → 404.
+		now = now.Add(articleRevalidateInterval + time.Second)
 		setArchived(&archived)
 		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusNotFound {
 			t.Fatalf("hidden without flush: got %d, want 404 (stale cache served hidden article); body=%s", w.Code, w.Body.String())

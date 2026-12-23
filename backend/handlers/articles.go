@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/image/draw"
@@ -176,6 +177,9 @@ type ArticleHandler struct {
 	attachmentClient      *http.Client
 	sfGroup               singleflight.Group
 	indexHTML             []byte
+	stateMu               sync.Mutex
+	verifiedAt            map[string]time.Time
+	now                   func() time.Time
 }
 
 type OutlineResponse struct {
@@ -725,6 +729,38 @@ func (h *ArticleHandler) ListArticlesStructured(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+// articleRevalidateInterval ограничивает частоту перепроверки доступа к
+// закэшированной статье через documents.info: без этого каждый cache-hit
+// превращался в запрос к Outline. Скрытие/удаление по-прежнему применяется
+// сразу по вебхуку (точечная инвалидация), а без вебхука — не позже окна.
+const articleRevalidateInterval = 30 * time.Second
+
+func (h *ArticleHandler) currentTime() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now()
+}
+
+func (h *ArticleHandler) needsRevalidation(id string) bool {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	verified, ok := h.verifiedAt[id]
+	if !ok {
+		return true
+	}
+	return h.currentTime().Sub(verified) >= articleRevalidateInterval
+}
+
+func (h *ArticleHandler) markVerified(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	if h.verifiedAt == nil {
+		h.verifiedAt = make(map[string]time.Time)
+	}
+	h.verifiedAt[id] = h.currentTime()
+}
+
 func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	id := c.Param("id")
 	cacheKey := "article_" + id
@@ -737,21 +773,48 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 			// Re-validate access: the article may have been unpublished/archived/
 			// drafted since it was cached. Without the Outline webhook firing, the
 			// cache would otherwise serve a hidden article for the whole TTL.
-			servable, err := h.isArticleServable(c.Request.Context(), id)
-			switch {
-			case err != nil:
-				// Outline unavailable — serve the cached copy for resilience.
-				log.Printf("[Cache] HIT (revalidation failed, serving cached): %s", cacheKey)
+			// Проверяем не чаще окна ревалидации и под singleflight, чтобы не
+			// устраивать поход в Outline на каждый cache-hit.
+			if !h.needsRevalidation(id) {
+				log.Printf("[Cache] HIT (recently verified): %s", cacheKey)
 				c.JSON(http.StatusOK, article)
 				return
-			case servable:
-				log.Printf("[Cache] HIT (revalidated): %s", cacheKey)
+			}
+
+			result, err, _ := h.sfGroup.Do("verify:"+cacheKey, func() (interface{}, error) {
+				servable, err := h.isArticleServable(context.Background(), id)
+				if err != nil {
+					// Outline unavailable — serve the cached copy for resilience,
+					// but back off retries for the revalidation window.
+					log.Printf("[Cache] HIT revalidation failed for %s: %v (serving cached)", cacheKey, err)
+					h.markVerified(id)
+					return true, nil
+				}
+				if servable {
+					h.markVerified(id)
+					return true, nil
+				}
+				return false, nil
+			})
+			if err != nil {
+				log.Printf("[Cache] HIT revalidation error for %s: %v (serving cached)", cacheKey, err)
 				c.JSON(http.StatusOK, article)
 				return
-			default:
+			}
+			servable, _ := result.(bool)
+			if !servable {
 				log.Printf("[Cache] HIT but article no longer servable: %s", cacheKey)
 				c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
 				return
+			}
+			// Вебхук мог вытеснить запись, пока шла ревалидация. Если запись
+			// ещё в кэше — отдаём самую свежую копию; иначе идём на miss.
+			if fresh, ok := h.cache.Get(cacheKey); ok {
+				if freshArticle, ok := fresh.(Article); ok {
+					log.Printf("[Cache] HIT (revalidated): %s", cacheKey)
+					c.JSON(http.StatusOK, freshArticle)
+					return
+				}
 			}
 		}
 	}
@@ -824,6 +887,7 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 	article := h.mapToArticle(doc, collectionName, 0)
 	h.cache.Set(cacheKey, article)
 	h.cache.SetStale(cacheKey, article)
+	h.markVerified(id)
 	return article, nil
 }
 
