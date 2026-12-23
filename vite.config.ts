@@ -90,7 +90,7 @@ export default defineConfig({
               },
               expiration: {
                 maxEntries: 200,
-                maxAgeSeconds: 60 * 60 * 24 * 30
+                maxAgeSeconds: 60 * 60 * 24
               }
             }
           },

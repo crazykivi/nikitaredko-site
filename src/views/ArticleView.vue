@@ -26,8 +26,15 @@ const md = createMarkdownRenderer();
 
 const purifyConfig: DOMPurifyConfig = {
   USE_PROFILES: { html: true, svg: true },
-  FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
-  FORBID_ATTR: ["onerror", "onload", "onclick", "onmouseover"],
+  FORBID_TAGS: [
+    "style", "form", "input", "button", "textarea", "select",
+    "script", "iframe", "object", "embed", "base", "link"
+  ],
+  FORBID_ATTR: [
+    "onerror", "onload", "onclick", "onmouseover",
+    "onfocus", "onblur", "onkeyup", "onkeydown",
+    "onmouseenter", "onmouseleave", "onanimationstart"
+  ],
   ADD_ATTR: ["allow", "allowfullscreen", "frameborder", "scrolling"],
 };
 
