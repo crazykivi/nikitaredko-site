@@ -177,8 +177,9 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		// Должен перекрывать attachmentClient.Timeout (120s) и запись до 50 МБ.
+		WriteTimeout: 3 * time.Minute,
+		IdleTimeout:  120 * time.Second,
 	}
 }
 

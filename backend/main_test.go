@@ -70,8 +70,10 @@ func TestNewHTTPServerTimeouts(t *testing.T) {
 	if srv.ReadTimeout != 30*time.Second {
 		t.Errorf("ReadTimeout = %v, want 30s", srv.ReadTimeout)
 	}
-	if srv.WriteTimeout != 60*time.Second {
-		t.Errorf("WriteTimeout = %v, want 60s", srv.WriteTimeout)
+	// WriteTimeout должен перекрывать attachmentClient.Timeout (120s) плюс
+	// запись до 50 МБ ответа, иначе скачивание вложения обрывается на 60s.
+	if srv.WriteTimeout != 3*time.Minute {
+		t.Errorf("WriteTimeout = %v, want 3m (must cover attachment download timeout)", srv.WriteTimeout)
 	}
 	if srv.IdleTimeout != 120*time.Second {
 		t.Errorf("IdleTimeout = %v, want 120s", srv.IdleTimeout)
