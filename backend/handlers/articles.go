@@ -328,8 +328,13 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 // isNotFoundBody определяет, что тело ответа Outline указывает на отсутствующий
 // ресурс (настоящий 404), а не на ошибку конфигурации/прокси.
 func isNotFoundBody(body []byte) bool {
-	return bytes.Contains(body, []byte("not_found")) ||
-		bytes.Contains(body, []byte("Not Found"))
+	var resp struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return false
+	}
+	return resp.Error == "not_found"
 }
 
 func (h *ArticleHandler) isHidden(doc OutlineDocument) bool {
