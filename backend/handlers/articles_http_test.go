@@ -2170,4 +2170,95 @@ func TestResolveArticlePage(t *testing.T) {
 			t.Fatal("expected true (graceful degradation when source is down)")
 		}
 	})
+
+	t.Run("invalid id format returns false without outline call", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		for _, id := range []string{
+			"",
+			"..",
+			"../secret",
+			"a/b",
+			"bad id",
+			strings.Repeat("a", 129),
+		} {
+			if h.ResolveArticlePage(context.Background(), id) {
+				t.Errorf("ResolveArticlePage(%q) = true, want false", id)
+			}
+		}
+		if got := mock.count("/api/documents.info"); got != 0 {
+			t.Errorf("documents.info calls = %d, want 0 for invalid ids", got)
+		}
+	})
+
+	t.Run("not-found result is negatively cached for 60s", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		now := time.Now()
+		h.now = func() time.Time { return now }
+
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false for missing document")
+		}
+		if got := mock.count("/api/documents.info"); got != 1 {
+			t.Fatalf("documents.info calls = %d, want 1", got)
+		}
+
+		now = now.Add(30 * time.Second)
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false from negative cache")
+		}
+		if got := mock.count("/api/documents.info"); got != 1 {
+			t.Errorf("documents.info calls within negative-cache window = %d, want 1", got)
+		}
+
+		now = now.Add(31 * time.Second)
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false after negative-cache expiry")
+		}
+		if got := mock.count("/api/documents.info"); got != 2 {
+			t.Errorf("documents.info calls after negative-cache expiry = %d, want 2", got)
+		}
+	})
+
+	t.Run("concurrent uncached lookups are coalesced", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				time.Sleep(50 * time.Millisecond)
+				okData(w, OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"})
+			},
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+
+		const n = 10
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		results := make(chan bool, n)
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func() {
+				defer wg.Done()
+				<-start
+				results <- h.ResolveArticlePage(context.Background(), "a1")
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(results)
+		for ok := range results {
+			if !ok {
+				t.Error("expected true for existing article")
+			}
+		}
+		if got := mock.count("/api/documents.info"); got != 1 {
+			t.Errorf("documents.info calls = %d, want 1 (singleflight should coalesce)", got)
+		}
+	})
 }

@@ -265,6 +265,19 @@ func newNoRouteHandler(aboutHandler *handlers.AboutHandler, usesHandler *handler
 			return
 		}
 
+		// /articles/<id>: проверяем раньше ветки «путь с точкой», иначе id
+		// вроде foo.bar ошибочно считается отсутствующим статическим файлом.
+		// Оболочку отдаём только если статья реально публична (свежая проверка
+		// в обход кэша списка). Иначе — честный 404.
+		if id, ok := strings.CutPrefix(path, "/articles/"); ok && id != "" && !strings.Contains(id, "/") {
+			if !articleHandler.ResolveArticlePage(c.Request.Context(), id) {
+				c.String(http.StatusNotFound, "not found")
+				return
+			}
+			articleHandler.ServeFrontend(c)
+			return
+		}
+
 		// Путь с точкой, не резолвящийся в статический файл, — отсутствующий
 		// ассет (например, lazy-чанк JS). HTML вместо JS ломает фронтенд —
 		// отдаём честный 404.
@@ -289,15 +302,6 @@ func newNoRouteHandler(aboutHandler *handlers.AboutHandler, usesHandler *handler
 		case "/articles":
 			articleHandler.ServeArticlesPage(c)
 			return
-		}
-
-		// /articles/<id>: отдаём оболочку только если статья реально публична
-		// (свежая проверка в обход кэша списка). Иначе — честный 404.
-		if id, ok := strings.CutPrefix(path, "/articles/"); ok && id != "" && !strings.Contains(id, "/") {
-			if !articleHandler.ResolveArticlePage(c.Request.Context(), id) {
-				c.String(http.StatusNotFound, "not found")
-				return
-			}
 		}
 
 		articleHandler.ServeFrontend(c)

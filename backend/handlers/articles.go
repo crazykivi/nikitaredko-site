@@ -39,7 +39,19 @@ var (
 	errArticleParse  = errors.New("parse article response")
 	errArticleVerify = errors.New("verify article access")
 )
-var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
+var (
+	reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
+	reArticleID    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+)
+
+// isValidArticleID проверяет формат id статьи до похода в Outline, чтобы
+// произвольные URL не превращались в amplification-запросы к CMS.
+func isValidArticleID(id string) bool {
+	if strings.Contains(id, "..") {
+		return false
+	}
+	return reArticleID.MatchString(id)
+}
 
 const attachmentCacheControl = "public, max-age=3600"
 
@@ -179,6 +191,7 @@ type ArticleHandler struct {
 	indexHTML             []byte
 	stateMu               sync.Mutex
 	verifiedAt            map[string]time.Time
+	pageNotFoundUntil     map[string]time.Time
 	now                   func() time.Time
 }
 
@@ -735,6 +748,11 @@ func (h *ArticleHandler) ListArticlesStructured(c *gin.Context) {
 // сразу по вебхуку (точечная инвалидация), а без вебхука — не позже окна.
 const articleRevalidateInterval = 30 * time.Second
 
+// articlePageNotFoundTTL — окно негативного кэширования 404 для
+// /articles/<id>: случайные/несуществующие URL не должны на каждый запрос
+// ходить в Outline.
+const articlePageNotFoundTTL = 60 * time.Second
+
 func (h *ArticleHandler) currentTime() time.Time {
 	if h.now != nil {
 		return h.now()
@@ -765,6 +783,29 @@ func (h *ArticleHandler) forgetVerified(id string) {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
 	delete(h.verifiedAt, id)
+}
+
+func (h *ArticleHandler) isPageNotFoundCached(id string) bool {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	until, ok := h.pageNotFoundUntil[id]
+	if !ok {
+		return false
+	}
+	if !h.currentTime().Before(until) {
+		delete(h.pageNotFoundUntil, id)
+		return false
+	}
+	return true
+}
+
+func (h *ArticleHandler) markPageNotFound(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	if h.pageNotFoundUntil == nil {
+		h.pageNotFoundUntil = make(map[string]time.Time)
+	}
+	h.pageNotFoundUntil[id] = h.currentTime().Add(articlePageNotFoundTTL)
 }
 
 func (h *ArticleHandler) GetArticle(c *gin.Context) {
@@ -1565,14 +1606,35 @@ func (h *ArticleHandler) ArticlePublicStatus(ctx context.Context, id string) (bo
 // ResolveArticlePage определяет, следует ли отдавать страницу /articles/<id>.
 // Быстрый путь — кэшированный публичный список; если статьи в нём нет,
 // выполняется свежая проверка в Outline (чтобы недавно опубликованные статьи
-// не получали 404 при устаревшем кэше или сбое вебхука). Если источник
-// недоступен, страница отдаётся (graceful degradation), а не 404.
+// не получали 404 при устаревшем кэше или сбое вебхука). Проверка идёт под
+// singleflight, а отрицательный результат кэшируется на 60с, чтобы случайные
+// URL не создавали поток запросов в Outline. Если источник недоступен,
+// страница отдаётся (graceful degradation), а не 404.
 func (h *ArticleHandler) ResolveArticlePage(ctx context.Context, id string) bool {
+	if !isValidArticleID(id) {
+		return false
+	}
 	if article, err := h.FindPublicArticle(id); err == nil && article != nil {
 		return true
 	}
-	if _, err := h.ArticlePublicStatus(ctx, id); err != nil {
-		return !errors.Is(err, ErrOutlineNotFound)
+	if h.isPageNotFoundCached(id) {
+		return false
 	}
-	return true
+	result, _, _ := h.sfGroup.Do("resolve:"+id, func() (interface{}, error) {
+		if h.isPageNotFoundCached(id) {
+			return false, nil
+		}
+		// Контекст detached: результат общий для всех ожидающих singleflight,
+		// отмена первого запроса не должна срывать проверку остальным.
+		if _, err := h.ArticlePublicStatus(context.Background(), id); err != nil {
+			if errors.Is(err, ErrOutlineNotFound) {
+				h.markPageNotFound(id)
+				return false, nil
+			}
+			return true, nil
+		}
+		return true, nil
+	})
+	ok, _ := result.(bool)
+	return ok
 }

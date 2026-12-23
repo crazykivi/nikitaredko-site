@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"nikitaredko-backend/cache"
+	"nikitaredko-backend/handlers"
 )
 
 func TestStaticFilePathAllowsNormalFiles(t *testing.T) {
@@ -235,6 +238,25 @@ func TestNewNoRouteHandler(t *testing.T) {
 		}
 		if ct := w.Header().Get("Content-Type"); strings.Contains(ct, "text/html") {
 			t.Errorf("Content-Type = %q, want non-HTML", ct)
+		}
+	})
+
+	t.Run("article id containing a dot resolves as article page", func(t *testing.T) {
+		c := cache.New()
+		c.Set("public_articles_processed", []handlers.Article{{ID: "foo.bar", Title: "Dot"}})
+		ah := handlers.NewArticleHandler(c)
+
+		r := gin.New()
+		r.NoRoute(newNoRouteHandler(nil, nil, ah))
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/articles/foo.bar", nil)
+		r.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 for public article id with dot; body=%s", w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+			t.Errorf("Content-Type = %q, want HTML article page", ct)
 		}
 	})
 }
