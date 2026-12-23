@@ -166,11 +166,16 @@ func cachedFetch[T any](c *cache.Cache, sf *singleflight.Group, key string, load
 		return v, nil
 	})
 	if err != nil {
-		if !errors.Is(err, ErrOutlineNotFound) && !errors.Is(err, errAboutNotFound) && !errors.Is(err, errUsesNotFound) {
-			if stale, ok := staleFallback[T](c, key); ok {
-				log.Printf("[Cache] STALE fallback: %s (source unavailable)", key)
-				return stale, nil
-			}
+		if errors.Is(err, ErrOutlineNotFound) || errors.Is(err, errAboutNotFound) || errors.Is(err, errUsesNotFound) {
+			// Not-found — это definitive ответ источника (документ скрыт,
+			// удалён или черновик). Вытесняем последнюю удачную копию, иначе
+			// при следующей недоступности Outline она «восстанет» из stale.
+			c.Evict(key)
+			return zero, err
+		}
+		if stale, ok := staleFallback[T](c, key); ok {
+			log.Printf("[Cache] STALE fallback: %s (source unavailable)", key)
+			return stale, nil
 		}
 		return zero, err
 	}
