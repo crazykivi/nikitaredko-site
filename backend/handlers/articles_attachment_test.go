@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -8,7 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -184,19 +187,33 @@ func TestProxyOutlineAttachment(t *testing.T) {
 		}
 	})
 
-	t.Run("upstream non-200 status is proxied", func(t *testing.T) {
-		for _, status := range []int{http.StatusNotFound, http.StatusUnauthorized} {
+	t.Run("upstream not found is proxied", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/attachments.redirect": attachmentRoute("", "", http.StatusNotFound),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=att1", nil)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if w.Body.Len() != 0 {
+			t.Errorf("body = %q, want empty", w.Body.String())
+		}
+	})
+
+	t.Run("upstream auth failures return 502", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 			t.Run(fmt.Sprintf("status %d", status), func(t *testing.T) {
 				mock := newOutlineMock(t, map[string]http.HandlerFunc{
 					"/api/attachments.redirect": attachmentRoute("", "", status),
 				})
 				h := newHTTPTestHandler(t, mock)
 				w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=att1", nil)
-				if w.Code != status {
-					t.Fatalf("status = %d, want %d", w.Code, status)
+				if w.Code != http.StatusBadGateway {
+					t.Fatalf("status = %d, want 502", w.Code)
 				}
-				if w.Body.Len() != 0 {
-					t.Errorf("body = %q, want empty", w.Body.String())
+				if !strings.Contains(w.Body.String(), "Failed to fetch attachment") {
+					t.Errorf("body = %s", w.Body.String())
 				}
 			})
 		}
@@ -230,7 +247,7 @@ func TestProxyOutlineAttachment(t *testing.T) {
 		}
 	})
 
-	t.Run("too large attachment returns 504", func(t *testing.T) {
+	t.Run("too large attachment returns 413", func(t *testing.T) {
 		const maxAttachmentSize = 50 << 20
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/attachments.redirect": func(w http.ResponseWriter, r *http.Request) {
@@ -252,8 +269,8 @@ func TestProxyOutlineAttachment(t *testing.T) {
 		})
 		h := newHTTPTestHandler(t, mock)
 		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=big", nil)
-		if w.Code != http.StatusGatewayTimeout {
-			t.Fatalf("status = %d, want 504", w.Code)
+		if w.Code != http.StatusRequestEntityTooLarge {
+			t.Fatalf("status = %d, want 413", w.Code)
 		}
 		if !strings.Contains(w.Body.String(), "Attachment too large") {
 			t.Errorf("body = %s", w.Body.String())
@@ -284,4 +301,112 @@ func TestProxyOutlineAttachment(t *testing.T) {
 			t.Error("cache should not be populated on 304")
 		}
 	})
+
+	t.Run("forwards upstream Content-Disposition", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/attachments.redirect": func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/pdf")
+				w.Header().Set("Content-Disposition", `attachment; filename="report.pdf"`)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("pdf-bytes"))
+			},
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=doc1", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename="report.pdf"` {
+			t.Errorf("Content-Disposition = %q", cd)
+		}
+	})
+
+	t.Run("large attachment is served but not cached", func(t *testing.T) {
+		body := bytes.Repeat([]byte("x"), 6<<20) // 6 MB > maxCacheableAttachmentSize (5 MB)
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/attachments.redirect": attachmentRoute(string(body), "application/octet-stream", http.StatusOK),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=large", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if w.Body.Len() != len(body) {
+			t.Errorf("body length = %d, want %d", w.Body.Len(), len(body))
+		}
+		if _, found := h.cache.Get("attachment_large"); found {
+			t.Error("attachment > 5 MB should not be cached")
+		}
+	})
+
+	t.Run("unsafe content type gets sandbox and nosniff", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/attachments.redirect": attachmentRoute("<svg></svg>", "image/svg+xml", http.StatusOK),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=svg", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "sandbox") {
+			t.Errorf("Content-Security-Policy = %q, want sandbox", csp)
+		}
+		if nso := w.Header().Get("X-Content-Type-Options"); nso != "nosniff" {
+			t.Errorf("X-Content-Type-Options = %q, want nosniff", nso)
+		}
+	})
+
+	t.Run("safe content type has no sandbox", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/attachments.redirect": attachmentRoute("img", "image/png", http.StatusOK),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=img", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if csp := w.Header().Get("Content-Security-Policy"); csp != "" {
+			t.Errorf("Content-Security-Policy = %q, want empty for safe type", csp)
+		}
+		if nso := w.Header().Get("X-Content-Type-Options"); nso != "nosniff" {
+			t.Errorf("X-Content-Type-Options = %q, want nosniff", nso)
+		}
+	})
+}
+
+func TestProxyOutlineAttachment_Singleflight(t *testing.T) {
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/attachments.redirect": func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(100 * time.Millisecond)
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("payload"))
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	// Общий engine; SetMode один раз до горутин (иначе гонка на глобальной переменной).
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/api/attachments.redirect", h.ProxyOutlineAttachment)
+
+	const n = 10
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/api/attachments.redirect?id=sf1", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if got := mock.count("/api/attachments.redirect"); got != 1 {
+		t.Errorf("upstream calls = %d, want 1 (singleflight should coalesce)", got)
+	}
 }

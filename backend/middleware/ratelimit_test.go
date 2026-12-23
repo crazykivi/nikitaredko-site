@@ -78,6 +78,26 @@ func TestRateLimitBurstAnd429(t *testing.T) {
 	}
 }
 
+func TestRetryAfterSeconds(t *testing.T) {
+	tests := []struct {
+		name string
+		rate rate.Limit
+		want int
+	}{
+		{"no refill configured", 0, 60},
+		{"60 per minute", rate.Limit(1), 1},
+		{"1 per minute", rate.Limit(1) / 60, 60},
+		{"120 per minute", rate.Limit(2), 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := retryAfterSeconds(tt.rate); got != tt.want {
+				t.Errorf("retryAfterSeconds(%v) = %d, want %d", tt.rate, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestRateLimitIPIsolation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	rl := &IPRateLimiter{

@@ -41,7 +41,7 @@ func xmlCDATA(s string) string {
 	return strings.ReplaceAll(s, "]]>", "]]]]><![CDATA[>")
 }
 
-const rssTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+const rssTemplateSrc = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>{{xmlEscape .Title}}</title>
@@ -54,15 +54,44 @@ const rssTemplate = `<?xml version="1.0" encoding="UTF-8"?>
       <title><![CDATA[{{xmlCDATA .Title}}]]></title>
       <link>{{xmlEscape .Link}}</link>
       <description><![CDATA[{{xmlCDATA .Description}}]]></description>
-      <pubDate>{{xmlEscape .PubDate}}</pubDate>
+      {{if .PubDate}}<pubDate>{{xmlEscape .PubDate}}</pubDate>{{end}}
       <guid isPermaLink="false">{{xmlEscape .GUID}}</guid>
     </item>
     {{end}}
   </channel>
 </rss>`
 
+var rssTmpl = template.Must(template.New("rss").Funcs(template.FuncMap{
+	"xmlEscape": xmlEscape,
+	"xmlCDATA":  xmlCDATA,
+}).Parse(rssTemplateSrc))
+
+// siteBaseURL возвращает канонический URL сайта для фидов. Переменная окружения
+// SITE_URL имеет приоритет (единый канонический URL для всех хостов); иначе —
+// схема и хост запроса (фолбэк для локальной разработки и нескольких доменов).
+func siteBaseURL(c *gin.Context) string {
+	if u := strings.TrimRight(strings.TrimSpace(os.Getenv("SITE_URL")), "/"); u != "" {
+		return u
+	}
+	scheme := "http"
+	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s", scheme, c.Request.Host)
+}
+
+// feedCacheKeySuffix изолирует кэш фидов по хосту, когда SITE_URL не задан:
+// фид, собранный для одного хоста, не отдаётся другому хосту. При заданном
+// SITE_URL канонический URL общий, поэтому ключ глобальный.
+func feedCacheKeySuffix(c *gin.Context) string {
+	if strings.TrimSpace(os.Getenv("SITE_URL")) != "" {
+		return ""
+	}
+	return ":" + c.Request.Host
+}
+
 func (h *ArticleHandler) GetRSS(c *gin.Context) {
-	cacheKey := "rss_feed"
+	cacheKey := "rss_feed" + feedCacheKeySuffix(c)
 
 	if cached, found := h.cache.Get(cacheKey); found {
 		if s, ok := cached.(string); ok {
@@ -76,12 +105,7 @@ func (h *ArticleHandler) GetRSS(c *gin.Context) {
 	}
 
 	log.Printf("[Cache] MISS: %s", cacheKey)
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := c.Request.Host
-	baseURL := fmt.Sprintf("%s://%s", scheme, host)
+	baseURL := siteBaseURL(c)
 
 	collectionsMap, err := h.fetchCollectionsMap()
 	if err != nil {
@@ -148,17 +172,8 @@ func (h *ArticleHandler) GetRSS(c *gin.Context) {
 		Items:       items,
 	}
 
-	tmpl, err := template.New("rss").Funcs(template.FuncMap{
-		"xmlEscape": xmlEscape,
-		"xmlCDATA":  xmlCDATA,
-	}).Parse(rssTemplate)
-	if err != nil {
-		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to parse template"})
-		return
-	}
-
 	var buf strings.Builder
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := rssTmpl.Execute(&buf, data); err != nil {
 		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to execute template"})
 		return
 	}
@@ -170,10 +185,12 @@ func (h *ArticleHandler) GetRSS(c *gin.Context) {
 	c.String(http.StatusOK, rssXML)
 }
 
+// parseDateForRSS форматирует дату для pubDate. При битом вводе возвращает
+// пустую строку (pubDate опускается), а не фейковую «текущую» дату.
 func parseDateForRSS(dateStr string) string {
 	t, err := time.Parse(time.RFC3339, dateStr)
 	if err != nil {
-		return time.Now().UTC().Format(time.RFC1123Z)
+		return ""
 	}
 	return t.UTC().Format(time.RFC1123Z)
 }

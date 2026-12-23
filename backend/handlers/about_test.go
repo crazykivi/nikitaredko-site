@@ -243,6 +243,15 @@ func TestNormalizeStageType(t *testing.T) {
 		{"community", "community"},
 		{"", ""},
 		{"unknown_type", "other"},
+		// Intersection: matches both "фриланс" (freelance) and "работ" (work).
+		// Specific markers win over the generic "work" fallback.
+		{"фриланс-работа", "freelance"},
+		// Generic "проект" marker must not override explicit markers.
+		{"Работа над проектом", "work"},
+		{"учебный проект", "education"},
+		{"open source проект", "opensource"},
+		{"фриланс-проект", "freelance"},
+		{"личный проект", "pet"},
 	}
 
 	for _, tt := range tests {
@@ -265,6 +274,11 @@ func TestGuessStageType(t *testing.T) {
 		{"Pet project", "Author", "My Pet Project", "pet"},
 		{"Education", "Student", "Университет", "education"},
 		{"Open Source", "Contributor", "GitHub OSS", "opensource"},
+		// Intersection: role matches "работ" (work), company matches "фриланс"
+		// (freelance). Specific markers win over the generic "work" fallback.
+		{"Freelance beats work", "Разработчик", "фриланс", "freelance"},
+		{"Work beats generic project marker", "Работа над проектом", "", "work"},
+		{"Project marker alone means pet", "Проект X", "", "pet"},
 	}
 
 	for _, tt := range tests {
@@ -546,7 +560,7 @@ func TestGetAbout(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404", w.Code)
 		}
-		if !strings.Contains(w.Body.String(), "About page not found in Outline") {
+		if !strings.Contains(w.Body.String(), "about page not found in Outline") {
 			t.Errorf("body = %s", w.Body.String())
 		}
 	})

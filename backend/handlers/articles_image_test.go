@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/jpeg"
 	"image/png"
 	"net/http"
 	"testing"
+	"time"
 )
 
 // makeTestImage строит тестовое изображение заданного размера и кодирует его
@@ -44,7 +46,7 @@ func TestOptimizeImage(t *testing.T) {
 
 	t.Run("downscales wide jpeg", func(t *testing.T) {
 		original := makeTestImage(t, 200, 100, "jpeg")
-		out, ct := optimizeImage(original, "image/jpeg")
+		out, ct := optimizeImage(context.Background(), original, "image/jpeg")
 		if ct != "image/jpeg" {
 			t.Errorf("contentType = %q, want image/jpeg", ct)
 		}
@@ -65,7 +67,7 @@ func TestOptimizeImage(t *testing.T) {
 
 	t.Run("downscales wide png", func(t *testing.T) {
 		original := makeTestImage(t, 200, 100, "png")
-		out, ct := optimizeImage(original, "image/png")
+		out, ct := optimizeImage(context.Background(), original, "image/png")
 		if ct != "image/png" {
 			t.Errorf("contentType = %q, want image/png", ct)
 		}
@@ -80,7 +82,7 @@ func TestOptimizeImage(t *testing.T) {
 
 	t.Run("leaves small image untouched", func(t *testing.T) {
 		original := makeTestImage(t, 50, 50, "jpeg")
-		out, ct := optimizeImage(original, "image/jpeg")
+		out, ct := optimizeImage(context.Background(), original, "image/jpeg")
 		if !bytes.Equal(out, original) {
 			t.Errorf("small image should be untouched")
 		}
@@ -91,7 +93,7 @@ func TestOptimizeImage(t *testing.T) {
 
 	t.Run("passes through gif", func(t *testing.T) {
 		original := []byte("GIF89a unsupported format passthrough")
-		out, ct := optimizeImage(original, "image/gif")
+		out, ct := optimizeImage(context.Background(), original, "image/gif")
 		if !bytes.Equal(out, original) {
 			t.Errorf("gif should pass through")
 		}
@@ -102,12 +104,50 @@ func TestOptimizeImage(t *testing.T) {
 
 	t.Run("passes through undecodable jpeg garbage", func(t *testing.T) {
 		original := []byte("this is not a jpeg")
-		out, ct := optimizeImage(original, "image/jpeg")
+		out, ct := optimizeImage(context.Background(), original, "image/jpeg")
 		if !bytes.Equal(out, original) {
 			t.Errorf("undecodable jpeg should pass through")
 		}
 		if ct != "image/jpeg" {
 			t.Errorf("contentType = %q, want image/jpeg", ct)
+		}
+	})
+
+	t.Run("returns original when decode slot wait is canceled", func(t *testing.T) {
+		original := makeTestImage(t, 200, 100, "jpeg")
+		for i := 0; i < maxConcurrentImageDecodes; i++ {
+			imageDecodeSem <- struct{}{}
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		type result struct {
+			body []byte
+			ct   string
+		}
+		done := make(chan result, 1)
+		go func() {
+			body, ct := optimizeImage(ctx, original, "image/jpeg")
+			done <- result{body: body, ct: ct}
+		}()
+
+		var got result
+		select {
+		case got = <-done:
+		case <-time.After(2 * time.Second):
+			for i := 0; i < maxConcurrentImageDecodes; i++ {
+				<-imageDecodeSem
+			}
+			t.Fatal("optimizeImage blocked on semaphore despite canceled context")
+		}
+		for i := 0; i < maxConcurrentImageDecodes; i++ {
+			<-imageDecodeSem
+		}
+		if !bytes.Equal(got.body, original) {
+			t.Error("expected original body when decode wait is canceled")
+		}
+		if got.ct != "image/jpeg" {
+			t.Errorf("contentType = %q, want image/jpeg", got.ct)
 		}
 	})
 }

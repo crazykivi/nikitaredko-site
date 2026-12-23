@@ -25,6 +25,7 @@ var serveStatic = flag.Bool("s", false, "Serve static files from ./dist")
 
 func main() {
 	loadConfig()
+	warnIfWebhookSecretUnconfigured()
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -111,34 +112,8 @@ func main() {
 
 	if shouldServeStatic {
 		if _, err := os.Stat("./dist"); err == nil {
-			r.Static("/assets", "./dist/assets")
-			r.StaticFile("/favicon.svg", "./dist/favicon.svg")
-			r.StaticFile("/robots.txt", "./dist/robots.txt")
-			r.StaticFile("/sw.js", "./dist/sw.js")
-			r.StaticFile("/manifest.webmanifest", "./dist/manifest.webmanifest")
-			r.NoRoute(func(c *gin.Context) {
-				path := c.Request.URL.Path
-				if len(path) > 1 && strings.Contains(path, ".") {
-					if filePath, ok := staticFilePath("./dist", path); ok {
-						if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
-							c.File(filePath)
-							return
-						}
-					}
-				}
-				switch path {
-				case "/about":
-					aboutHandler.ServePage(c)
-					return
-				case "/uses":
-					usesHandler.ServePage(c)
-					return
-				case "/articles":
-					articleHandler.ServeArticlesPage(c)
-					return
-				}
-				articleHandler.ServeFrontend(c)
-			})
+			registerStaticRoutes(r, "./dist")
+			r.NoRoute(newNoRouteHandler(aboutHandler, usesHandler, articleHandler))
 			log.Println("[Static] Serving frontend from ./dist")
 		} else {
 			log.Println("[Static] No ./dist folder found, API-only mode")
@@ -147,10 +122,7 @@ func main() {
 		log.Println("[Static] Static serving disabled")
 	}
 
-	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: r,
-	}
+	srv := newHTTPServer(":"+port, r)
 
 	go func() {
 		log.Printf("Server starting on port %s (mode: %s)", port, gin.Mode())
@@ -183,6 +155,156 @@ func loadConfig() {
 
 	if err := godotenv.Load(); err != nil {
 		log.Println("[Config] .env not found, using system environment variables")
+	}
+}
+
+// warnIfWebhookSecretUnconfigured logs a warning when the webhook secret is
+// not set: without it the webhook endpoint fails closed (503) and cache
+// invalidation relies solely on TTL expiry.
+func warnIfWebhookSecretUnconfigured() {
+	if strings.TrimSpace(os.Getenv("OUTLINE_WEBHOOK_SECRET")) == "" {
+		log.Println("[Config] WARNING: OUTLINE_WEBHOOK_SECRET is not set; webhook invalidation is disabled (fail-closed 503) and cache updates rely on TTL expiry only")
+	}
+}
+
+// newHTTPServer строит http.Server с консервативными таймаутами: защита от
+// slowloris-подобных атак и зависших соединений (ReadHeaderTimeout режет
+// медленную отправку заголовков, Read/Write — тело запроса/ответа,
+// IdleTimeout — переиспользование keep-alive соединений).
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		// Должен перекрывать attachmentClient.Timeout (120s) и запись до 50 МБ.
+		WriteTimeout: 3 * time.Minute,
+		IdleTimeout:  120 * time.Second,
+	}
+}
+
+// Cache-Control политики для статических файлов.
+const (
+	// Хэшированные ассеты Vite контентно-адресованы — можно кэшировать навсегда.
+	assetsCacheControl = "public, max-age=31536000, immutable"
+	// Service worker обязан перезапрашиваться при каждой проверке.
+	swCacheControl = "no-cache"
+	// Прочие статические файлы (favicon, robots, manifest) могут меняться — короткий кэш.
+	staticCacheControl = "public, max-age=3600"
+)
+
+// serveStaticFile отдаёт один файл с заданным Cache-Control (GET и HEAD).
+// Отсутствующий файл или директория — 404.
+func serveStaticFile(filePath, cacheControl string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		info, err := os.Stat(filePath)
+		if err != nil || info.IsDir() {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		c.Header("Cache-Control", cacheControl)
+		c.File(filePath)
+	}
+}
+
+// assetsHandler отдаёт хэшированные ассеты из baseDir с immutable-кэшем.
+// Запросы-директории и попытки traversal — 404 (directory listing отключён).
+func assetsHandler(baseDir string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		filePath, ok := staticFilePath(baseDir, c.Request.URL.Path)
+		if !ok {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		info, err := os.Stat(filePath)
+		if err != nil || info.IsDir() {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		c.Header("Cache-Control", assetsCacheControl)
+		c.File(filePath)
+	}
+}
+
+// registerStaticRoutes регистрирует раздачу статических файлов с корректными
+// кэш-политиками. Все маршруты обрабатывают и GET, и HEAD (иначе HEAD-запросы
+// падают в NoRoute без Cache-Control).
+func registerStaticRoutes(r *gin.Engine, distDir string) {
+	assets := assetsHandler(distDir)
+	r.GET("/assets/*filepath", assets)
+	r.HEAD("/assets/*filepath", assets)
+
+	singleFiles := []struct {
+		route string
+		file  string
+		cache string
+	}{
+		{"/favicon.svg", filepath.Join(distDir, "favicon.svg"), staticCacheControl},
+		{"/robots.txt", filepath.Join(distDir, "robots.txt"), staticCacheControl},
+		{"/sw.js", filepath.Join(distDir, "sw.js"), swCacheControl},
+		{"/manifest.webmanifest", filepath.Join(distDir, "manifest.webmanifest"), staticCacheControl},
+	}
+	for _, f := range singleFiles {
+		h := serveStaticFile(f.file, f.cache)
+		r.GET(f.route, h)
+		r.HEAD(f.route, h)
+	}
+}
+
+// newNoRouteHandler строит обработчик для путей, не совпавших ни с одним
+// маршрутом. Ключевое поведение: неизвестные пути больше не получают HTML-оболочку
+// (SPA shell) — иначе неизвестная статья или отсутствующий JS-чанк отдаётся
+// как 200 с HTML, что ломает lazy-импорты фронтенда и маскирует 404 от краулеров.
+func newNoRouteHandler(aboutHandler *handlers.AboutHandler, usesHandler *handlers.UsesHandler, articleHandler *handlers.ArticleHandler) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		path := c.Request.URL.Path
+
+		// API-маршруты всегда отвечают JSON-404, никогда HTML-оболочкой.
+		if strings.HasPrefix(path, "/api/") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			return
+		}
+
+		// /articles/<id>: проверяем раньше ветки «путь с точкой», иначе id
+		// вроде foo.bar ошибочно считается отсутствующим статическим файлом.
+		// Оболочку отдаём только если статья реально публична (свежая проверка
+		// в обход кэша списка). Иначе — честный 404.
+		if id, ok := strings.CutPrefix(path, "/articles/"); ok && id != "" && !strings.Contains(id, "/") {
+			if !articleHandler.ResolveArticlePage(c.Request.Context(), id) {
+				c.String(http.StatusNotFound, "not found")
+				return
+			}
+			articleHandler.ServeFrontend(c)
+			return
+		}
+
+		// Путь с точкой, не резолвящийся в статический файл, — отсутствующий
+		// ассет (например, lazy-чанк JS). HTML вместо JS ломает фронтенд —
+		// отдаём честный 404.
+		if len(path) > 1 && strings.Contains(path, ".") {
+			if filePath, ok := staticFilePath("./dist", path); ok {
+				if info, err := os.Stat(filePath); err == nil && !info.IsDir() {
+					c.File(filePath)
+					return
+				}
+			}
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+
+		switch path {
+		case "/about":
+			aboutHandler.ServePage(c)
+			return
+		case "/uses":
+			usesHandler.ServePage(c)
+			return
+		case "/articles":
+			articleHandler.ServeArticlesPage(c)
+			return
+		}
+
+		articleHandler.ServeFrontend(c)
 	}
 }
 

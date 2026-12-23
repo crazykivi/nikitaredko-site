@@ -1,14 +1,17 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/singleflight"
@@ -230,9 +233,13 @@ func TestGetArticle(t *testing.T) {
 		}
 	})
 
-	t.Run("not found via http 404", func(t *testing.T) {
+	t.Run("not found via http 404 with not_found marker", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
-			"/api/documents.info": errorRoute(http.StatusNotFound),
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
 		})
 		h := newHTTPTestHandler(t, mock)
 		w := doGetArticle(t, h, "missing")
@@ -241,6 +248,19 @@ func TestGetArticle(t *testing.T) {
 		}
 		if !strings.Contains(w.Body.String(), "Article not found") {
 			t.Errorf("body = %s", w.Body.String())
+		}
+	})
+
+	t.Run("http 404 without not_found marker is 502", func(t *testing.T) {
+		// Голый 404 (например, от reverse-proxy при неверном OUTLINE_API_URL)
+		// не должен маскироваться под «ресурс не найден» — это ошибка апстрима.
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusNotFound),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doGetArticle(t, h, "missing")
+		if w.Code != http.StatusBadGateway {
+			t.Fatalf("status = %d, want 502 (bare 404 must not be masked as not-found)", w.Code)
 		}
 	})
 
@@ -339,13 +359,6 @@ func TestGetArticle(t *testing.T) {
 					Tags: []string{"draft"}, CollectionID: "c1",
 				},
 			},
-			{
-				name: "draft marker in content",
-				doc: OutlineDocument{
-					ID: "a1", Title: "Draft marker", PublishedAt: &pub,
-					Text: "text <!-- draft --> more", CollectionID: "c1",
-				},
-			},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -400,13 +413,15 @@ func TestGetArticle(t *testing.T) {
 		}
 	})
 
-	t.Run("cache hit skips api", func(t *testing.T) {
+	t.Run("cache hit serves cached content when outline unavailable", func(t *testing.T) {
+		// Re-validation делает documents.info; маршрута нет → 404 → ошибка.
+		// Тогда закэшированная копия отдаётся для резильентности, а не 502.
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
 		h.cache.Set("article_cached", Article{ID: "cached", Title: "From Cache", Excerpt: "e"})
 		w := doGetArticle(t, h, "cached")
 		if w.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", w.Code)
+			t.Fatalf("status = %d, want 200 (cached served when outline unavailable)", w.Code)
 		}
 		var art Article
 		if err := json.Unmarshal(w.Body.Bytes(), &art); err != nil {
@@ -415,10 +430,267 @@ func TestGetArticle(t *testing.T) {
 		if art.Title != "From Cache" {
 			t.Errorf("Title = %q, want From Cache", art.Title)
 		}
-		if mock.total() != 0 {
-			t.Errorf("upstream calls = %d, want 0", mock.total())
+	})
+}
+
+// TestGetArticle_HitRevalidationThrottled проверяет, что повторный cache-hit
+// в пределах окна ревалидации не ходит в Outline: доступ уже проверен, а
+// documents.info не должен вызываться на каждый запрос статьи.
+func TestGetArticle_HitRevalidationThrottled(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": infoRoute(OutlineDocument{
+			ID: "a1", Title: "Hello", Text: "Body", PublishedAt: &pub, CollectionID: "c1",
+		}),
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	for i := 0; i < 3; i++ {
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+			t.Fatalf("request %d status = %d, want 200", i+1, w.Code)
+		}
+	}
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Errorf("documents.info calls = %d, want 1 (hits within revalidation window must not call Outline)", got)
+	}
+}
+
+// TestGetArticle_HitRevalidationSingleflightAndBackoff проверяет, что при
+// истёкшем окне ревалидации параллельные cache-hit'ы сворачиваются в один
+// поход в Outline, а ошибка Outline не приводит к повторным походам на каждый
+// запрос — кэшированная копия отдаётся, ретрай откладывается на окно.
+func TestGetArticle_HitRevalidationSingleflightAndBackoff(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	var mu sync.Mutex
+	fail := false
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			shouldFail := fail
+			mu.Unlock()
+			if shouldFail {
+				time.Sleep(50 * time.Millisecond)
+				http.Error(w, "outline down", http.StatusInternalServerError)
+				return
+			}
+			okData(w, OutlineDocument{
+				ID: "a1", Title: "Hello", Text: "Body", PublishedAt: &pub, CollectionID: "c1",
+			})
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+		t.Fatalf("warmup status = %d, want 200", w.Code)
+	}
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Fatalf("warmup documents.info calls = %d, want 1", got)
+	}
+
+	now = now.Add(articleRevalidateInterval + time.Second)
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/articles/:id", h.GetArticle)
+
+	const n = 10
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make(chan int, n)
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/articles/a1", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			errs <- w.Code
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(errs)
+	for code := range errs {
+		if code != http.StatusOK {
+			t.Errorf("status = %d, want 200 (cached copy when outline fails)", code)
+		}
+	}
+	if got := mock.count("/api/documents.info"); got != 2 {
+		t.Errorf("documents.info calls = %d, want 2 (1 warmup + 1 coalesced revalidation)", got)
+	}
+
+	// Следующий cache-hit в пределах окна не должен снова идти в Outline.
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+		t.Fatalf("after failed revalidation status = %d, want 200", w.Code)
+	}
+	if got := mock.count("/api/documents.info"); got != 2 {
+		t.Errorf("documents.info calls = %d, want 2 (backoff after failed revalidation)", got)
+	}
+}
+
+// TestGetArticle_HitRevalidationEvictsUnservable проверяет, что при
+// ревалидации cache-hit скрытая (archived/draft) или удалённая (404 not_found)
+// статья возвращает 404, а её fresh- и stale-копии вытесняются, чтобы при
+// последующей недоступности Outline статья не «восстала» из stale.
+func TestGetArticle_HitRevalidationEvictsUnservable(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+
+	type mode int
+	const (
+		modeServable mode = iota
+		modeArchived
+		modeNotFound
+		modeDown
+	)
+
+	var mu sync.Mutex
+	current := modeServable
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			m := current
+			mu.Unlock()
+			switch m {
+			case modeArchived:
+				okData(w, OutlineDocument{
+					ID: "a1", Title: "Hello", Text: "Body",
+					PublishedAt: &pub, ArchivedAt: &archived, CollectionID: "c1",
+				})
+			case modeNotFound:
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			case modeDown:
+				http.Error(w, "outline down", http.StatusInternalServerError)
+			default:
+				okData(w, OutlineDocument{
+					ID: "a1", Title: "Hello", Text: "Body",
+					PublishedAt: &pub, CollectionID: "c1",
+				})
+			}
+		},
+	})
+	setMode := func(m mode) {
+		mu.Lock()
+		current = m
+		mu.Unlock()
+	}
+	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+
+	assertEvicted := func(t *testing.T) {
+		t.Helper()
+		if _, found := h.cache.Get("article_a1"); found {
+			t.Error("fresh article cache should be evicted for unservable article")
+		}
+		if _, found := h.cache.GetStale("article_a1"); found {
+			t.Error("stale article cache should be evicted for unservable article")
+		}
+	}
+
+	t.Run("hidden article", func(t *testing.T) {
+		setMode(modeServable)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+			t.Fatalf("warmup status = %d, want 200", w.Code)
+		}
+		now = now.Add(articleRevalidateInterval + time.Second)
+		setMode(modeArchived)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+			t.Fatalf("hidden after revalidation status = %d, want 404", w.Code)
+		}
+		assertEvicted(t)
+
+		setMode(modeDown)
+		if w := doGetArticle(t, h, "a1"); w.Code == http.StatusOK {
+			t.Fatalf("status = %d, want non-200; evicted stale must not resurrect hidden article", w.Code)
 		}
 	})
+
+	t.Run("deleted article", func(t *testing.T) {
+		setMode(modeServable)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+			t.Fatalf("warmup status = %d, want 200", w.Code)
+		}
+		now = now.Add(articleRevalidateInterval + time.Second)
+		setMode(modeNotFound)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+			t.Fatalf("deleted after revalidation status = %d, want 404 (not cached 200)", w.Code)
+		}
+		assertEvicted(t)
+
+		setMode(modeDown)
+		if w := doGetArticle(t, h, "a1"); w.Code == http.StatusOK {
+			t.Fatalf("status = %d, want non-200; evicted stale must not resurrect deleted article", w.Code)
+		}
+	})
+}
+
+// TestGetArticle_MissNotFoundEvictsStale проверяет, что при промахе кэша
+// (например, после истечения TTL) скрытая статья, вернувшая ErrOutlineNotFound,
+// также вытесняет stale-копию: иначе следующий запрос при недоступном Outline
+// отдаст скрытую статью из stale с 200.
+func TestGetArticle_MissNotFoundEvictsStale(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+
+	var mu sync.Mutex
+	hidden := false
+	down := false
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			isHidden, isDown := hidden, down
+			mu.Unlock()
+			if isDown {
+				http.Error(w, "outline down", http.StatusInternalServerError)
+				return
+			}
+			doc := OutlineDocument{
+				ID: "a1", Title: "Hello", Text: "Body",
+				PublishedAt: &pub, CollectionID: "c1",
+			}
+			if isHidden {
+				doc.ArchivedAt = &archived
+			}
+			okData(w, doc)
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+		t.Fatalf("warmup status = %d, want 200", w.Code)
+	}
+	h.cache.Flush() // fresh истёк, stale остался
+
+	mu.Lock()
+	hidden = true
+	mu.Unlock()
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+		t.Fatalf("hidden on cache miss status = %d, want 404", w.Code)
+	}
+	if _, found := h.cache.GetStale("article_a1"); found {
+		t.Error("stale article cache should be evicted on not-found miss")
+	}
+
+	mu.Lock()
+	hidden = false
+	down = true
+	mu.Unlock()
+	if w := doGetArticle(t, h, "a1"); w.Code == http.StatusOK {
+		t.Fatalf("status = %d, want non-200; stale must not resurrect hidden article", w.Code)
+	}
 }
 
 func TestGetArticle_StaleFallback(t *testing.T) {
@@ -441,7 +713,9 @@ func TestGetArticle_StaleFallback(t *testing.T) {
 			case fail500:
 				http.Error(w, "upstream failure", http.StatusInternalServerError)
 			case fail404:
-				http.Error(w, "not found", http.StatusNotFound)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
 			default:
 				okData(w, OutlineDocument{
 					ID:           "a1",
@@ -484,6 +758,9 @@ func TestGetArticle_StaleFallback(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404 (stale must not mask a real 404), body=%s", w.Code, w.Body.String())
 		}
+		if _, found := h.cache.GetStale("article_a1"); found {
+			t.Error("stale article cache should be evicted on 404 from outline")
+		}
 	})
 }
 
@@ -505,6 +782,116 @@ func TestGetArticle_StaleEvictionOnFlushContent(t *testing.T) {
 	w := doGetArticle(t, h, "a1") // Outline недоступен, fresh-данных нет
 	if w.Code == http.StatusOK {
 		t.Fatalf("status = %d, want non-200; stale must not resurrect hidden article; body=%s", w.Code, w.Body.String())
+	}
+}
+
+// TestGetArticle_HiddenInvalidationLifecycle воспроизводит баг: опубликованная
+// статья показывается на сайте, затем в Outline её скрывают (archive/draft).
+// Если вебхук не сработал (секрет не настроен / вебхук не создан / доставка
+// упала), кэш статьи не сбрасывается и GetArticle на cache-hit отдаёт скрытую
+// статью с 200 в течение всего TTL. Ожидаемое поведение: скрытая статья → 404,
+// независимо от того, сработал вебхук или нет.
+func TestGetArticle_HiddenInvalidationLifecycle(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+
+	var mu sync.Mutex
+	doc := OutlineDocument{
+		ID:           "art-1",
+		Title:        "Public article",
+		Text:         "body text",
+		CollectionID: "coll-1",
+		PublishedAt:  &pub,
+	}
+	setArchived := func(archivedAt *string) {
+		mu.Lock()
+		doc.ArchivedAt = archivedAt
+		mu.Unlock()
+	}
+
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			d := doc
+			mu.Unlock()
+			okData(w, d)
+		},
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "coll-1", Name: "Blog"}),
+	})
+	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+
+	t.Run("published article is served", func(t *testing.T) {
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
+			t.Fatalf("published: got %d, want 200; body=%s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("hidden article returns 404 after webhook flush", func(t *testing.T) {
+		setArchived(&archived)
+		h.cache.FlushContent() // имитация вебхука Outline
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusNotFound {
+			t.Fatalf("hidden after flush: got %d, want 404; body=%s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("hidden article returns 404 even without webhook flush", func(t *testing.T) {
+		// Вернуть в публичный доступ и прогреть кэш заново.
+		setArchived(nil)
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
+			t.Fatalf("republished: got %d, want 200; body=%s", w.Code, w.Body.String())
+		}
+		// Скрыть снова БЕЗ сброса кэша — вебхук не сработал. Ревалидация
+		// троттлится, поэтому спустя окно ревалидации скрытая статья → 404.
+		now = now.Add(articleRevalidateInterval + time.Second)
+		setArchived(&archived)
+		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusNotFound {
+			t.Fatalf("hidden without flush: got %d, want 404 (stale cache served hidden article); body=%s", w.Code, w.Body.String())
+		}
+	})
+}
+
+// TestGetArticle_Singleflight проверяет, что параллельные запросы одной
+// статьи на холодном кэше делают один вызов documents.info, а не N.
+func TestGetArticle_Singleflight(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(100 * time.Millisecond)
+			okData(w, OutlineDocument{
+				ID: "a1", Title: "Hello", Text: "body",
+				PublishedAt: &pub, CollectionID: "c1",
+			})
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	// Общий engine (gin безопасен для конкурентного ServeHTTP); SetMode
+	// вызываем один раз до горутин, чтобы не было гонки на глобальной переменной.
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/articles/:id", h.GetArticle)
+
+	const n = 10
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			<-start
+			req := httptest.NewRequest(http.MethodGet, "/articles/a1", nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Errorf("documents.info calls = %d, want 1 (singleflight should coalesce)", got)
 	}
 }
 
@@ -644,6 +1031,37 @@ func TestListCollections(t *testing.T) {
 		}
 		if len(got) != 1 || got[0].ID != "c1" {
 			t.Errorf("got = %+v, want only c1", got)
+		}
+	})
+
+	t.Run("sorts collections by name", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c3", Name: "Zeta"},
+				OutlineCollection{ID: "c1", Name: "Alpha"},
+				OutlineCollection{ID: "c2", Name: "Middle"},
+			),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/collections", h.ListCollections)
+		}, http.MethodGet, "/api/collections", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []OutlineCollection
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		want := []string{"Alpha", "Middle", "Zeta"}
+		if len(got) != len(want) {
+			t.Fatalf("len = %d, want %d: %+v", len(got), len(want), got)
+		}
+		for i, name := range want {
+			if got[i].Name != name {
+				t.Errorf("got[%d].Name = %q, want %q", i, got[i].Name, name)
+			}
 		}
 	})
 
@@ -841,6 +1259,37 @@ func TestListArticlesStructured(t *testing.T) {
 		}
 	})
 
+	t.Run("sorts collections by name", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(
+				OutlineCollection{ID: "c3", Name: "Zeta"},
+				OutlineCollection{ID: "c1", Name: "Alpha"},
+			),
+			"/api/documents.list": docsRoute(),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/structured", h.ListArticlesStructured)
+		}, http.MethodGet, "/api/articles/structured", nil)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
+		}
+		var got []CollectionWithArticles
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		want := []string{"Alpha", "Zeta"}
+		if len(got) != len(want) {
+			t.Fatalf("len = %d, want %d: %+v", len(got), len(want), got)
+		}
+		for i, name := range want {
+			if got[i].Name != name {
+				t.Errorf("got[%d].Name = %q, want %q", i, got[i].Name, name)
+			}
+		}
+	})
+
 	t.Run("collections error returns 500", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/collections.list": errorRoute(http.StatusInternalServerError),
@@ -952,6 +1401,69 @@ func TestSearchArticles(t *testing.T) {
 		}
 		if strings.Contains(strings.Join(got[2].Tags, ","), "title-match") {
 			t.Errorf("article 2 tags = %v, should not have title-match", got[2].Tags)
+		}
+	})
+
+	t.Run("query too long returns 400", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil)
+		longQuery := strings.Repeat("a", maxSearchQueryLen+1)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q="+longQuery, nil)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400", w.Code)
+		}
+	})
+
+	t.Run("query limit counts runes, not bytes", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			query string
+			want  int
+		}{
+			{"cyrillic within limit", strings.Repeat("я", maxSearchQueryLen), http.StatusOK},
+			{"cyrillic over limit", strings.Repeat("я", maxSearchQueryLen+1), http.StatusBadRequest},
+			{"emoji within limit", strings.Repeat("😀", maxSearchQueryLen), http.StatusOK},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newHTTPTestHandler(t, nil, seedArticles)
+				target := "/api/articles/search?" + url.Values{"q": {tc.query}}.Encode()
+				w := performRequest(t, func(r *gin.Engine) {
+					r.GET("/api/articles/search", h.SearchArticles)
+				}, http.MethodGet, target, nil)
+				if w.Code != tc.want {
+					t.Fatalf("status = %d, want %d", w.Code, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("results capped at maxSearchResults", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, func(h *ArticleHandler) {
+			articles := make([]Article, maxSearchResults+10)
+			for i := range articles {
+				articles[i] = Article{
+					ID:        fmt.Sprintf("a%d", i),
+					Title:     "Go",
+					Content:   "go",
+					CreatedAt: "2025-01-01T00:00:00Z",
+				}
+			}
+			h.cache.Set("public_articles_processed", articles)
+		})
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q=go", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var got []Article
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(got) != maxSearchResults {
+			t.Errorf("len = %d, want %d", len(got), maxSearchResults)
 		}
 	})
 
@@ -1522,4 +2034,273 @@ func TestCachedFetchNotFoundSkipsStale(t *testing.T) {
 	if !errors.Is(err, ErrOutlineNotFound) {
 		t.Fatalf("err = %v, want ErrOutlineNotFound", err)
 	}
+}
+
+func TestFindPublicArticle(t *testing.T) {
+	seed := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{
+			{ID: "a", Title: "A"},
+		})
+	}
+
+	t.Run("found in list", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seed)
+		got, err := h.FindPublicArticle("a")
+		if err != nil || got == nil || got.ID != "a" {
+			t.Fatalf("got %+v, err %v; want article a, nil", got, err)
+		}
+	})
+
+	t.Run("not in list", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seed)
+		got, err := h.FindPublicArticle("missing")
+		if err != nil || got != nil {
+			t.Fatalf("got %+v, err %v; want nil, nil", got, err)
+		}
+	})
+
+	t.Run("source error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		got, err := h.FindPublicArticle("a")
+		if err == nil || got != nil {
+			t.Fatalf("got %+v, err %v; want nil, err", got, err)
+		}
+	})
+}
+
+func TestArticlePublicStatus(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	now := "2025-01-01T00:00:00Z"
+
+	t.Run("servable document", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "a1", Title: "Hello", PublishedAt: &pub, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "a1")
+		if !ok || err != nil {
+			t.Fatalf("ok = %v, err = %v; want true, nil", ok, err)
+		}
+	})
+
+	t.Run("hidden document is not found", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{
+				ID: "a1", Title: "Archived", PublishedAt: &pub, ArchivedAt: &now, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "a1")
+		if ok || !errors.Is(err, ErrOutlineNotFound) {
+			t.Fatalf("ok = %v, err = %v; want false, ErrOutlineNotFound", ok, err)
+		}
+	})
+
+	t.Run("missing document is not found", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "missing")
+		if ok || !errors.Is(err, ErrOutlineNotFound) {
+			t.Fatalf("ok = %v, err = %v; want false, ErrOutlineNotFound", ok, err)
+		}
+	})
+
+	t.Run("source down returns error", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock)
+		ok, err := h.ArticlePublicStatus(context.Background(), "a1")
+		if ok || err == nil {
+			t.Fatalf("ok = %v, err = %v; want false, err", ok, err)
+		}
+	})
+}
+
+func TestResolveArticlePage(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	now := "2025-01-01T00:00:00Z"
+
+	seedOther := func(h *ArticleHandler) {
+		h.cache.Set("public_articles_processed", []Article{{ID: "other", Title: "O"}})
+	}
+
+	t.Run("in cached list serves without fresh check", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, func(h *ArticleHandler) {
+			h.cache.Set("public_articles_processed", []Article{{ID: "a1", Title: "A"}})
+		})
+		if !h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected true")
+		}
+		if mock.count("/api/documents.info") != 0 {
+			t.Errorf("documents.info calls = %d, want 0 (cached list hit)", mock.count("/api/documents.info"))
+		}
+	})
+
+	t.Run("not in list but exists serves after fresh check", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if !h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected true")
+		}
+		if mock.count("/api/documents.info") != 1 {
+			t.Errorf("documents.info calls = %d, want 1", mock.count("/api/documents.info"))
+		}
+	})
+
+	t.Run("hidden document returns false", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, ArchivedAt: &now, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected false for hidden document")
+		}
+	})
+
+	t.Run("missing document returns false", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false for missing document")
+		}
+	})
+
+	t.Run("source down serves page gracefully", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": errorRoute(http.StatusInternalServerError),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		if !h.ResolveArticlePage(context.Background(), "a1") {
+			t.Fatal("expected true (graceful degradation when source is down)")
+		}
+	})
+
+	t.Run("invalid id format returns false without outline call", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": infoRoute(OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"}),
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		for _, id := range []string{
+			"",
+			"..",
+			"../secret",
+			"a/b",
+			"bad id",
+			strings.Repeat("a", 129),
+		} {
+			if h.ResolveArticlePage(context.Background(), id) {
+				t.Errorf("ResolveArticlePage(%q) = true, want false", id)
+			}
+		}
+		if got := mock.count("/api/documents.info"); got != 0 {
+			t.Errorf("documents.info calls = %d, want 0 for invalid ids", got)
+		}
+	})
+
+	t.Run("not-found result is negatively cached for 60s", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			},
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+		now := time.Now()
+		h.now = func() time.Time { return now }
+
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false for missing document")
+		}
+		if got := mock.count("/api/documents.info"); got != 1 {
+			t.Fatalf("documents.info calls = %d, want 1", got)
+		}
+
+		now = now.Add(30 * time.Second)
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false from negative cache")
+		}
+		if got := mock.count("/api/documents.info"); got != 1 {
+			t.Errorf("documents.info calls within negative-cache window = %d, want 1", got)
+		}
+
+		now = now.Add(31 * time.Second)
+		if h.ResolveArticlePage(context.Background(), "missing") {
+			t.Fatal("expected false after negative-cache expiry")
+		}
+		if got := mock.count("/api/documents.info"); got != 2 {
+			t.Errorf("documents.info calls after negative-cache expiry = %d, want 2", got)
+		}
+	})
+
+	t.Run("concurrent uncached lookups are coalesced", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+				time.Sleep(50 * time.Millisecond)
+				okData(w, OutlineDocument{ID: "a1", PublishedAt: &pub, CollectionID: "c1"})
+			},
+		})
+		h := newHTTPTestHandler(t, mock, seedOther)
+
+		const n = 10
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		results := make(chan bool, n)
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func() {
+				defer wg.Done()
+				<-start
+				results <- h.ResolveArticlePage(context.Background(), "a1")
+			}()
+		}
+		close(start)
+		wg.Wait()
+		close(results)
+		for ok := range results {
+			if !ok {
+				t.Error("expected true for existing article")
+			}
+		}
+		if got := mock.count("/api/documents.info"); got != 1 {
+			t.Errorf("documents.info calls = %d, want 1 (singleflight should coalesce)", got)
+		}
+	})
+
+	t.Run("negative cache size is bounded", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedOther)
+		const limit = 1024
+		for i := 0; i < limit+50; i++ {
+			h.markPageNotFound(fmt.Sprintf("missing-%d", i))
+		}
+		h.stateMu.Lock()
+		size := len(h.pageNotFoundUntil)
+		h.stateMu.Unlock()
+		if size > limit {
+			t.Errorf("negative cache size = %d, want <= %d", size, limit)
+		}
+		if !h.isPageNotFoundCached(fmt.Sprintf("missing-%d", limit+49)) {
+			t.Error("latest missing id should remain negatively cached")
+		}
+	})
 }

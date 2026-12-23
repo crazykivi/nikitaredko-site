@@ -189,36 +189,36 @@ func TestIsDraft(t *testing.T) {
 			expected: false,
 		},
 		{
-			name: "content contains <!-- draft -->",
+			name: "content contains <!-- draft --> does not hide published article",
 			doc: OutlineDocument{
 				PublishedAt: &now,
 				Text:        "Some text <!-- draft --> more text",
 			},
-			expected: true,
+			expected: false,
 		},
 		{
-			name: "content contains <!-- wip -->",
+			name: "content contains <!-- wip --> does not hide published article",
 			doc: OutlineDocument{
 				PublishedAt: &now,
 				Text:        "Some text <!-- wip --> more text",
 			},
-			expected: true,
+			expected: false,
 		},
 		{
-			name: "content contains [draft]",
+			name: "content contains [draft] does not hide published article",
 			doc: OutlineDocument{
 				PublishedAt: &now,
 				Text:        "Some text [draft] more text",
 			},
-			expected: true,
+			expected: false,
 		},
 		{
-			name: "content contains [wip]",
+			name: "content contains [wip] does not hide published article",
 			doc: OutlineDocument{
 				PublishedAt: &now,
 				Text:        "Some text [wip] more text",
 			},
-			expected: true,
+			expected: false,
 		},
 	}
 

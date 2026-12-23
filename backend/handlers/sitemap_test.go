@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -20,9 +19,8 @@ func TestParseDateForSitemap_Valid(t *testing.T) {
 
 func TestParseDateForSitemap_Invalid(t *testing.T) {
 	got := parseDateForSitemap("garbage")
-	// fallback = today's date, just check format YYYY-MM-DD
-	if len(got) != 10 || got[4] != '-' || got[7] != '-' {
-		t.Errorf("fallback date format invalid: %q", got)
+	if got != "" {
+		t.Errorf("invalid date should yield empty lastmod (omitted), got %q", got)
 	}
 }
 
@@ -43,8 +41,22 @@ func doSitemapRequest(t *testing.T, h *ArticleHandler, headers map[string]string
 	}, http.MethodGet, "/sitemap.xml", headers)
 }
 
+func doSitemapRequestWithHost(t *testing.T, h *ArticleHandler, host string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodGet, "/sitemap.xml", nil)
+	req.Host = host
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	c.Request = req
+	h.GetSitemap(c)
+	return w
+}
+
 func TestGetSitemap(t *testing.T) {
-	today := time.Now().UTC().Format("2006-01-02")
 	pub1 := "2025-06-15T14:00:00Z"
 	pub2 := "2025-05-01T00:00:00Z"
 
@@ -88,11 +100,12 @@ func TestGetSitemap(t *testing.T) {
 			changefreq string
 			priority   string
 		}
+		// Статические страницы не имеют достоверной даты изменения — lastmod опускается.
 		expected := []wantURLEntry{
-			{"https://example.com/", today, "daily", "1.0"},
-			{"https://example.com/articles", today, "daily", "0.9"},
-			{"https://example.com/about", today, "monthly", "0.7"},
-			{"https://example.com/uses", today, "monthly", "0.6"},
+			{"https://example.com/", "", "daily", "1.0"},
+			{"https://example.com/articles", "", "daily", "0.9"},
+			{"https://example.com/about", "", "monthly", "0.7"},
+			{"https://example.com/uses", "", "monthly", "0.6"},
 			{"https://example.com/articles/new", "2025-06-15", "weekly", "0.8"},
 			{"https://example.com/articles/old", "2025-05-01", "weekly", "0.8"},
 		}
@@ -105,7 +118,34 @@ func TestGetSitemap(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid date falls back to today", func(t *testing.T) {
+	t.Run("article lastmod uses updatedAt when present", func(t *testing.T) {
+		created := "2025-01-01T00:00:00Z"
+		updated := "2025-09-09T12:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "upd", Title: "Updated", CreatedAt: created, UpdatedAt: updated,
+				PublishedAt: &created, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doSitemapRequest(t, h, nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		var sm sitemapXML
+		if err := xml.Unmarshal(w.Body.Bytes(), &sm); err != nil {
+			t.Fatalf("invalid xml: %v", err)
+		}
+		if len(sm.URLs) != 5 {
+			t.Fatalf("urls len = %d, want 5", len(sm.URLs))
+		}
+		if sm.URLs[4].LastMod != "2025-09-09" {
+			t.Errorf("lastmod = %q, want 2025-09-09 (updatedAt, not createdAt)", sm.URLs[4].LastMod)
+		}
+	})
+
+	t.Run("invalid date omits lastmod", func(t *testing.T) {
 		now := "2025-01-01T00:00:00Z"
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{
 			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
@@ -126,8 +166,8 @@ func TestGetSitemap(t *testing.T) {
 		if len(sm.URLs) != 5 {
 			t.Fatalf("urls len = %d, want 5", len(sm.URLs))
 		}
-		if sm.URLs[4].LastMod != today {
-			t.Errorf("lastmod = %q, want today %q", sm.URLs[4].LastMod, today)
+		if sm.URLs[4].LastMod != "" {
+			t.Errorf("lastmod = %q, want empty (omitted for unparseable date)", sm.URLs[4].LastMod)
 		}
 	})
 
@@ -153,10 +193,42 @@ func TestGetSitemap(t *testing.T) {
 		}
 	})
 
+	t.Run("SITE_URL is used as canonical base URL", func(t *testing.T) {
+		t.Setenv("SITE_URL", "https://canonical.example.com")
+		pub1 := "2025-06-15T14:00:00Z"
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+			"/api/documents.list": docsRoute(OutlineDocument{
+				ID: "d1", Title: "Doc", CreatedAt: pub1, PublishedAt: &pub1, CollectionID: "c1",
+			}),
+		})
+		h := newHTTPTestHandler(t, mock)
+
+		w := doSitemapRequestWithHost(t, h, "other.example.com", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), "https://canonical.example.com/articles/d1") {
+			t.Errorf("article loc should use SITE_URL, body=%s", w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "<loc>https://canonical.example.com/</loc>") {
+			t.Errorf("root loc should use SITE_URL, body=%s", w.Body.String())
+		}
+
+		// A request from a different host must hit the same global cache entry.
+		w2 := doSitemapRequestWithHost(t, h, "yet-another.example.com", nil)
+		if w2.Body.String() != w.Body.String() {
+			t.Errorf("second host should hit the same cache entry")
+		}
+		if mock.total() != 2 {
+			t.Errorf("upstream calls = %d, want 2 (collections + documents once)", mock.total())
+		}
+	})
+
 	t.Run("cache hit skips api", func(t *testing.T) {
 		mock := newOutlineMock(t, map[string]http.HandlerFunc{})
 		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("sitemap_feed", "<urlset>cached</urlset>")
+		h.cache.Set("sitemap_feed:example.com", "<urlset>cached</urlset>")
 		w := doSitemapRequest(t, h, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
@@ -178,7 +250,7 @@ func TestGetSitemap(t *testing.T) {
 			"/api/documents.list":   docsRoute(),
 		})
 		h := newHTTPTestHandler(t, mock)
-		h.cache.Set("sitemap_feed", 123)
+		h.cache.Set("sitemap_feed:example.com", 123)
 		w := doSitemapRequest(t, h, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)

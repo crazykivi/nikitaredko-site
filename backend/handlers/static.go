@@ -62,6 +62,10 @@ var staticPagesSEO = map[string][2]string{
 	"/articles": {"Статьи | Nikita Redko", "Статьи о разработке, архитектуре и инструментах."},
 }
 
+// htmlCacheControl — HTML-оболочка и prerender-страницы генерируются динамически
+// (SEO-инъекции, состав статей), поэтому кэш должен перезапрашиваться у сервера.
+const htmlCacheControl = "no-cache"
+
 func (h *ArticleHandler) ServeFrontend(c *gin.Context) {
 	if len(h.indexHTML) == 0 {
 		c.Status(http.StatusNotFound)
@@ -81,6 +85,7 @@ func (h *ArticleHandler) ServeFrontend(c *gin.Context) {
 		body = injectStaticSEO(body, meta, c)
 	}
 
+	c.Header("Cache-Control", htmlCacheControl)
 	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
 }
 
@@ -167,6 +172,7 @@ func (h *ArticleHandler) serveStaticPage(c *gin.Context, contentHTML string) {
 	}
 	body = injectPageContent(body, contentHTML)
 
+	c.Header("Cache-Control", htmlCacheControl)
 	c.Data(http.StatusOK, "text/html; charset=utf-8", body)
 }
 

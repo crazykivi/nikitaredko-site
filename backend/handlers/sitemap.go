@@ -23,20 +23,24 @@ type SitemapData struct {
 	URLs []SitemapURL
 }
 
-const sitemapTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+const sitemapTemplateSrc = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 {{range .URLs}}
   <url>
     <loc>{{xmlEscape .Loc}}</loc>
-    <lastmod>{{.LastMod}}</lastmod>
+    {{if .LastMod}}<lastmod>{{.LastMod}}</lastmod>{{end}}
     <changefreq>{{.ChangeFreq}}</changefreq>
     <priority>{{.Priority}}</priority>
   </url>
 {{end}}
 </urlset>`
 
+var sitemapTmpl = template.Must(template.New("sitemap").Funcs(template.FuncMap{
+	"xmlEscape": xmlEscape,
+}).Parse(sitemapTemplateSrc))
+
 func (h *ArticleHandler) GetSitemap(c *gin.Context) {
-	cacheKey := "sitemap_feed"
+	cacheKey := "sitemap_feed" + feedCacheKeySuffix(c)
 
 	if cached, found := h.cache.Get(cacheKey); found {
 		if s, ok := cached.(string); ok {
@@ -50,13 +54,7 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 	}
 
 	log.Printf("[Cache] MISS: %s", cacheKey)
-
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := c.Request.Host
-	baseURL := fmt.Sprintf("%s://%s", scheme, host)
+	baseURL := siteBaseURL(c)
 
 	collectionsMap, err := h.fetchCollectionsMap()
 	if err != nil {
@@ -72,34 +70,32 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 
 	var urls []SitemapURL
 
+	// Статические страницы не имеют достоверной даты изменения — lastmod опускается
+	// (поле необязательное в протоколе sitemap), вместо фейкового time.Now().
 	urls = append(urls, SitemapURL{
 		Loc:        baseURL + "/",
-		LastMod:    time.Now().UTC().Format("2006-01-02"),
 		ChangeFreq: "daily",
 		Priority:   "1.0",
 	})
 	urls = append(urls, SitemapURL{
 		Loc:        baseURL + "/articles",
-		LastMod:    time.Now().UTC().Format("2006-01-02"),
 		ChangeFreq: "daily",
 		Priority:   "0.9",
 	})
 	urls = append(urls, SitemapURL{
 		Loc:        baseURL + "/about",
-		LastMod:    time.Now().UTC().Format("2006-01-02"),
 		ChangeFreq: "monthly",
 		Priority:   "0.7",
 	})
 	urls = append(urls, SitemapURL{
 		Loc:        baseURL + "/uses",
-		LastMod:    time.Now().UTC().Format("2006-01-02"),
 		ChangeFreq: "monthly",
 		Priority:   "0.6",
 	})
 
 	type articleEntry struct {
-		id        string
-		createdAt string
+		id         string
+		recencyKey string
 	}
 	var articles []articleEntry
 
@@ -112,17 +108,17 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 			continue
 		}
 		articles = append(articles, articleEntry{
-			id:        doc.ID,
-			createdAt: doc.CreatedAt,
+			id:         doc.ID,
+			recencyKey: documentRecencyKey(doc),
 		})
 	}
 
 	sort.Slice(articles, func(i, j int) bool {
-		return articles[i].createdAt > articles[j].createdAt
+		return articles[i].recencyKey > articles[j].recencyKey
 	})
 
 	for _, article := range articles {
-		lastMod := parseDateForSitemap(article.createdAt)
+		lastMod := parseDateForSitemap(article.recencyKey)
 		urls = append(urls, SitemapURL{
 			Loc:        fmt.Sprintf("%s/articles/%s", baseURL, article.id),
 			LastMod:    lastMod,
@@ -133,16 +129,8 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 
 	data := SitemapData{URLs: urls}
 
-	tmpl, err := template.New("sitemap").Funcs(template.FuncMap{
-		"xmlEscape": xmlEscape,
-	}).Parse(sitemapTemplate)
-	if err != nil {
-		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to parse template"})
-		return
-	}
-
 	var buf strings.Builder
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := sitemapTmpl.Execute(&buf, data); err != nil {
 		c.XML(http.StatusInternalServerError, gin.H{"error": "Failed to execute template"})
 		return
 	}
@@ -153,10 +141,12 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 	c.String(http.StatusOK, sitemapXML)
 }
 
+// parseDateForSitemap форматирует дату для lastmod. При битом вводе возвращает
+// пустую строку (lastmod опускается), а не фейковую «сегодняшнюю» дату.
 func parseDateForSitemap(dateStr string) string {
 	t, err := time.Parse(time.RFC3339, dateStr)
 	if err != nil {
-		return time.Now().UTC().Format("2006-01-02")
+		return ""
 	}
 	return t.UTC().Format("2006-01-02")
 }

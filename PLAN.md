@@ -21,8 +21,53 @@ singleflight в docs/collections/OG — всё это уже хорошо.
   `loadAbout`/`loadUses` теперь проходят через `canServeDocument` (скрытые/черновики/не-в-allowlist → 404), по заголовку
   берётся самый свежий документ (updatedAt, fallback createdAt), ошибки обёрнуты `%w`, клиенту уходит generic-сообщение
   (502 вместо 500/утечки внутренних ошибок), ошибка unmarshal больше не глотается в 404. `go test ./...` и `go vet ./...` pass.
-- ⏭️ **Следующая задача — остаток бэкенд-надёжности** (stale-eviction, GetArticle singleflight, таймауты http.Server,
-  soft-404, cache-политики, attachments), затем PR 3 — распил файлов.
+- ✅ **Остаток бэкенд-надёжности**: готово, ветка `fix/backend-hardening` (стек на `fix/backend-stale-eviction`, PR #137).
+  stale-eviction, GetArticle singleflight, таймауты http.Server, soft-404, cache-политики, attachments, golangci-lint в CI.
+- ⏭️ **Следующая задача — PR 3** (распил раздутых файлов), затем PR 4 (фронтенд).
+
+### Ревью PR #137 / #138 (P1–P6 + мелочи)
+
+- [x] **P1 — cache-hit ревалидация ходила в Outline на каждый запрос**: `a4a6121` — per-article `verifiedAt`
+      с окном 30с, singleflight `verify:<key>`, бэкофф при недоступности Outline (отдаём кэш); тесты
+      `TestGetArticle_HitRevalidationThrottled`, `TestGetArticle_HitRevalidationSingleflightAndBackoff`.
+- [x] **P2 — скрытая/удалённая статья воскресала из stale**: `47476d6` — `ErrOutlineNotFound` на hit-revalidation
+      и на miss вытесняет fresh+stale и сбрасывает `verifiedAt`; stale используется только при недоступности
+      Outline; тесты `TestGetArticle_HitRevalidationEvictsUnservable`, `TestGetArticle_MissNotFoundEvictsStale`,
+      `TestGetArticle_StaleFallback` (404 не маскируется stale).
+- [x] **P3 — `WriteTimeout` 15с обрывал скачивание больших вложений**: `053e1de` — `WriteTimeout` 3м
+      (хватает на 120с клиентского таймаута + 50 МБ ответа); тест `TestNewHTTPServerTimeouts`.
+- [x] **P4 — мягкие 404/амплификация на `/articles/<id>`**: `2a7849b` — валидация id
+      (`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`, без `..`), ветка `/articles/<id>` раньше dotted-path,
+      singleflight и негативный кэш 404 на 60с; `553011e` — негативный кэш ограничен 1024 записями;
+      тесты в `main_test.go` и `articles_http_test.go`.
+- [x] **P5 — установка golangci-lint из исходников в CI и PR на стековые ветки без тестов**: `9c93e6d` —
+      официальный `golangci/golangci-lint-action@v10.0.0` (`version: v2.16.0`, `working-directory: backend`),
+      убран фильтр `pull_request.branches`, добавлен завершающий newline в `backend/.golangci.yml`.
+- [x] **P6 — вебхук сбрасывал весь контент при изменении одной статьи**: `c192ade` (PR #137) —
+      `InvalidateDocument` чистит только `article_<id>`, `og_<id>` и производные ключи списков/поиска/RSS/sitemap/
+      about/uses, сохраняя вложения и остальные статьи; события коллекций/без id/неизвестные — `FlushContent`.
+- [x] **Мелочь — лимит поиска в байтах и отсутствие `maxlength` у поля**: `de414c6` — `utf8.RuneCountInString`,
+      `maxlength="200"`; тесты на кириллицу/эмодзи и компонентный тест.
+- [x] **Мелочь — общий маркер `проект` перебивал явные типы стадий**: `b5047d4` — порядок правил
+      «специфичные маркеры → work → общий `проект`», тесты на «Работа над проектом», «учебный проект»,
+      «open source проект», «фриланс-проект», «личный проект».
+- [x] **Мелочь — ожидание семафора декодирования изображений без таймаута**: `ba97b96` — `optimizeImage(ctx, ...)`
+      ждёт слот не дольше 5с или до отмены контекста, при таймауте отдаёт оригинал; детерминированный тест
+      с отменённым контекстом.
+- [x] **Мелочь — 401/403 Outline проксировались клиенту как есть**: `6c34392` — ошибки авторизации апстрима
+      для вложений маппятся в 502, 404 проксируется; тесты обновлены.
+- [x] **Мелочь — `isDraft` больше не смотрит на `[draft]`/`[wip]` в теле**: **не баг, проверено** — маркеры
+      убраны намеренно (`678a7e7`), чтобы статья про фичу не скрывала себя; существующие документы Outline
+      с такими маркерами в теле нужно один раз проверить вручную в проде.
+- [x] **Мелочь — ключи кэша RSS/sitemap зависят от хоста при пустом `SITE_URL`**: **не баг, проверено** —
+      изоляция по хосту намеренная; в проде задать канонический `SITE_URL` (см. план на завтра).
+
+### План на завтра
+
+1. Дождаться CI на PR остатка бэкенд-надёжности; красный — чинить в `fix/backend-hardening`.
+2. Отложенный EXIF orientation при ресайзе аттачментов (нужна зависимость goexif) — follow-up из батча attachments.
+3. Прод: настроить вебхук в Outline (URL `/api/webhook/outline` + `OUTLINE_WEBHOOK_SECRET`), `SITE_URL` для фидов.
+4. Следующий батч — PR 3 (распил файлов) — только по команде.
 
 ---
 
@@ -66,38 +111,79 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [x] Stale-eviction: `FlushContent` не трогает stale-карту → удалённая статья воскресает из stale при недоступном Outline.
       _Сделано в `fix/backend-stale-eviction`: `FlushContent` чистит stale-копии (кроме вложений); тесты
       `TestCache_FlushContentClearsStale` + `TestGetArticle_StaleEvictionOnFlushContent`._
-- [X] сия PR #130: stale-on-notfound в `cachedFetch`** — stale-fallback срабатывает на любую ошибку,
+- [x] Опубликованная статья не исчезала со страницы после снятия с публичного доступа: cache-hit ветка
+      `GetArticle` не ревалидировала доступ (спрятанная статья отдаётся из кэша до истечения TTL) + зависимость
+      от вебхука. _Сделано в `fix/backend-hardening` (`ab2bc35`): ревалидация через `isArticleServable` в
+      cache-hit ветке; тест `TestGetArticle_HiddenInvalidationLifecycle`._
+- [x] stale-on-notfound в `cachedFetch` — stale-fallback срабатывает на любую ошибку,
       включая «не найдено» → спрятанный/удалённый About/Uses вечно отдаётся из stale (200). Выровнять по
       семантике `GetArticle`: `errors.Is(err, ErrOutlineNotFound/errAboutNotFound/errUsesNotFound)` → не отдавать
-      stale, пробрасывать ошибку. Делать вместе со stale-eviction. Тест: «hidden about → 404 с прогретым stale».
+      stale, пробрасывать ошибку. _Сделано в PR #134 (`6900eee`): тесты `TestCachedFetchStaleFallback` +
+      `TestCachedFetchNotFoundSkipsStale`._
 - [x] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
       берётся первый матч, а не самый свежий); `%w` в ошибках; не отдавать `err.Error()` клиенту; глотание ошибки
       unmarshal → 404 вместо 502; singleflight + stale-fallback. _Сделано в `fix/backend-access-control`: хелперы
       `fetchServableDocumentByID`/`findServableDocumentByTitle` + `canServeDocument`; 502 + generic-сообщение + лог причины._
-- [ ] `GetArticle` без singleflight (stale есть, sf нет) → N параллельных походов в Outline под нагрузкой.
+- [x] `GetArticle` без singleflight (stale есть, sf нет) → N параллельных походов в Outline под нагрузкой.
+      _Сделано в `fix/backend-hardening` (`b6c5531`): miss-path обёрнут в `sfGroup.Do`; тест
+      `TestGetArticle_Singleflight` (10 горутин → 1 вызов Outline)._
 - [x] `GetPublicArticle` возвращает `&articles[i]` — указатель в кэшируемый слайс → гонка при мутации. Возвращать копию.
-- [ ] `callOutlineAPI`: `io.ReadAll` без лимита тела; любой 404 (включая опечатку в `OUTLINE_API_URL`) маскируется под
-      «статья не найдена».
-- [ ] `http.Server` без таймаутов (`main.go`): Slowloris (gosec G112). Добавить ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout.
-- [ ] Soft-404: `NoRoute` — несуществующий файл с точкой → 200 HTML; неизвестный `/api/*` → 200 HTML; неизвестный
-      `/articles/<id>` → 200. Для краулеров soft-404, для lazy-импортов смертельно.
-- [ ] Cache-политики: HTML/prerender без `Cache-Control: no-cache`; хэшированные `/assets` без `immutable`; `sw.js` без
+- [x] `callOutlineAPI`: `io.ReadAll` без лимита тела; любой 404 (включая опечатку в `OUTLINE_API_URL`) маскируется под
+      «статья не найдена». _Сделано в `fix/backend-hardening` (`43fb5a7`): `io.LimitReader` (32 МБ); 404 →
+      `ErrOutlineNotFound` только при маркере `not_found`, иначе generic-ошибка → 502._
+- [x] `http.Server` без таймаутов (`main.go`): Slowloris (gosec G112). Добавить ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout.
+      _Сделано в `fix/backend-hardening` (`449caf8`): `newHTTPServer` с таймаутами; тест `TestNewHTTPServerTimeouts`._
+- [x] Soft-404: `NoRoute` — несуществующий файл с точкой → 200 HTML; неизвестный `/api/*` → 200 HTML; неизвестный
+      `/articles/<id>` → 200. Для краулеров soft-404, для lazy-импортов смертельно. _Сделано в
+      `fix/backend-hardening` (`1760fbc`): `newNoRouteHandler` — `/api/*` → JSON-404, точечные пути без файла →
+      plain-404, `/articles/<id>` через `ResolveArticlePage` (свежая проверка в обход кэша); тесты
+      `TestNewNoRouteHandler` + `TestResolveArticlePage`/`TestArticlePublicStatus`/`TestFindPublicArticle`._
+- [x] Cache-политики: HTML/prerender без `Cache-Control: no-cache`; хэшированные `/assets` без `immutable`; `sw.js` без
       `no-cache`; `gin.Static("/assets")` отдаёт directory listing; HEAD только для `/sitemap.xml`.
-- [ ] RSS/sitemap: baseURL из `c.Request.Host` фиксируется на первый запрос (кэш по глобальному ключу). Канонический URL
+      _Сделано в `fix/backend-hardening` (`f7131e0`): `ServeFrontend`/`serveStaticPage` → `no-cache`; `assetsHandler`
+      (immutable, 404 на директории, GET+HEAD); `serveStaticFile` (sw.js → `no-cache`, GET+HEAD); тесты
+      `TestServeStaticFile`/`TestAssetsHandler` + проверки `Cache-Control` в `TestServeFrontend`/`TestServeStaticPage`._
+- [x] RSS/sitemap: baseURL из `c.Request.Host` фиксируется на первый запрос (кэш по глобальному ключу). Канонический URL
       из env (`SITE_URL`) или ключ с хостом. `template.Parse` на каждый промах → `template.Must` на уровне пакета.
-- [ ] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
+      _Сделано в `fix/backend-hardening` (`b350e04`): `siteBaseURL` (SITE_URL приоритет, фолбэк схема+хост),
+      `feedCacheKeySuffix` (изоляция кэша по хосту при unset SITE_URL), `template.Must` на уровне пакета;
+      тесты `TestSiteBaseURL`/`TestFeedCacheKeySuffix` + интеграционные кейсы канонического URL и изоляции кэша._
+- [x] Sitemap lastmod недостоверен: статьи — `createdAt` (не `updatedAt`), статические страницы — `time.Now()` при каждой
       генерации. `parseDateForRSS`/`parseDateForSitemap` — фолбэк на `time.Now()` (фейковая дата).
-- [ ] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
-- [ ] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
-- [ ] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
-- [ ] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
+      _Сделано в `fix/backend-hardening` (`d3c0d49`): lastmod статей из `documentRecencyKey` (updatedAt, фолбэк
+      createdAt), статические страницы без lastmod, битая дата → lastmod/pubDate опускаются; тесты
+      `TestParseDateForSitemap_Invalid`, «article lastmod uses updatedAt when present», «invalid date omits
+      lastmod», `TestParseDateForRSS_InvalidDate`/`_EmptyString`._
+- [x] `isDraft` ищет `[draft]`/`[wip]` подстрокой в теле → статья про эту фичу спрячет сама себя. Оставить тег/publishedAt.
+      _Сделано в `fix/backend-hardening` (`4a428c0`): маркеры в теле больше не проверяются; тесты
+      `TestIsDraft` (маркеры → не draft) + кейс убран из «hidden documents return 404»._
+- [x] `ListCollections`/`ListArticlesStructured` — итерация по map → случайный порядок (кэш замораживает на TTL). Сортировать.
+      _Сделано в `fix/backend-hardening` (`4dbfcca`): хелпер `sortedCollections` (по имени, затем ID) в обоих
+      хендлерах; тесты «sorts collections by name» в `TestListCollections`/`TestListArticlesStructured`._
+- [x] `normalizeStageType`/`guessStageType` — гуляет по map → нестабильный тип при пересечении паттернов. Упорядоченный слайс.
+      _Сделано в `fix/backend-hardening` (`ba7b46c`): `typeRules` — упорядоченный слайс (специфичные типы раньше
+      генерического `work`); тест-кейсы пересечения паттернов в `TestNormalizeStageType`/`TestGuessStageType`._
+- [x] Мелочи: `if len(parts) >= 1` всегда true (`about.go`); `Retry-After: 60` захардкожен; search — нет cap на длину
       запроса/число результатов, псевдотег `title-match` в Tags.
-- [ ] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
+      _Сделано в `fix/backend-hardening` (`0f6e2bc`): убран избыточный `if len(parts) >= 1`; `Retry-After` вычисляется
+      из скорости лимитера (`retryAfterSeconds`); капы поиска (`maxSearchQueryLen`=200 → 400, `maxSearchResults`=50).
+      Псевдотег `title-match` — **не баг, проверено**: используется фронтом для бейджа «title match»
+      (`ArticlesLayout.vue:334`), оригинальные Tags статьи не мутируются (копия перед append)._
+- [x] Attachments: singleflight по id; кэшировать только ≤5 МБ; семафор на декодирование (64 МП → ~256 МБ RGBA на запрос,
       OOM на маленьком VPS); `413`/`502` вместо `504` за «too large»; теряется upstream `Content-Disposition`;
-      content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ; EXIF orientation при ресайзе.
-- [ ] **golangci-lint в CI** — отдельный step в `_reusable-tests.yml`; локально `make lint`.
-- [ ] **Унификация JSON** — `articles.go` использует `goccy/go-json`, `cache/webhook.go` и др. — `encoding/json`.
-      Оставить `encoding/json`, убрать `goccy/go-json` из go.mod.
+      content-type allowlist (нет `sandbox`); `httpClient.Timeout=15s` на весь download 50 МБ.
+      _Сделано в `fix/backend-hardening` (`0b577f0`): singleflight по id (`sfGroup.Do`), кэш только ≤5 МБ
+      (`maxCacheableAttachmentSize`), семафор декодирования (`imageDecodeSem`, 4 одновременных), `413` за «too large»,
+      форвард upstream `Content-Disposition`, allowlist безопасных типов + `X-Content-Type-Options: nosniff` +
+      `Content-Security-Policy: sandbox` для небезопасных, отдельный `attachmentClient` с таймаутом 120s на download.
+      EXIF orientation при ресайзе — **отложено** (требует новой зависимости goexif; follow-up)._
+- [x] **golangci-lint в CI** — отдельный step в `_reusable-tests.yml`; локально `make lint`.
+      _Сделано в `fix/backend-hardening` (`380bc11` + `c0d48f8`): `backend/.golangci.yml` (v2: errcheck/govet/
+      ineffassign/staticcheck/unused), найденные lint-замечания исправлены (ST1005 в about/uses, S1008 в articles),
+      step в `_reusable-tests.yml` (пин `v2.16.0`, `working-directory: ./backend`), цель `lint` в Makefile._
+- [x] **Унификация JSON** — `articles.go` использует `goccy/go-json`, `cache/webhook.go` и др. — `encoding/json`.
+      Оставить `encoding/json`, убрать `goccy/go-json` из go.mod. _Сделано в `fix/backend-hardening` (`410b743`):
+      прямой импорт goccy убран (`encoding/json`); goccy остался indirect (тянется через gin)._ 
 
 ## PR 3 — Распил раздутых файлов (тот же пакет, без ломки импортов)
 

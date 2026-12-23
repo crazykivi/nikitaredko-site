@@ -68,7 +68,7 @@ func NewAboutHandler(articleHandler *ArticleHandler, cacheManager *cache.Cache) 
 	}
 }
 
-var errAboutNotFound = errors.New("About page not found in Outline")
+var errAboutNotFound = errors.New("about page not found in Outline")
 
 func (h *AboutHandler) loadAbout(ctx context.Context) (AboutResponse, error) {
 	return cachedFetch(h.cache, &h.sfGroup, "about_page", func() (AboutResponse, error) {
@@ -238,13 +238,23 @@ func renderAboutStaticHTML(resp AboutResponse) string {
 	return b.String()
 }
 
-var typeRules = map[string][]string{
-	"work":       {"work", "job", "работ", "служба"},
-	"pet":        {"pet", "пет", "проект", "personal", "инди", "свои"},
-	"freelance":  {"freelance", "фриланс"},
-	"education":  {"study", "education", "уч", "стаж", "колледж", "универ"},
-	"opensource": {"opensource", "open source", "github", "контрибуц"},
-	"community":  {"community", "сообщество", "митап", "доклад"},
+// typeRules maps a stage type to its matching patterns. It is an ordered
+// slice (not a map) so pattern matching is deterministic: when a string
+// matches patterns of several types, the first rule in this order wins.
+// Explicit markers are checked first; the generic "проект" marker is a
+// fallback so "Работа над проектом" stays work while "Личный проект" is pet.
+// guessStageType still falls back to "work" when nothing matches.
+var typeRules = []struct {
+	Type     string
+	Patterns []string
+}{
+	{"freelance", []string{"freelance", "фриланс"}},
+	{"education", []string{"study", "education", "уч", "стаж", "колледж", "универ"}},
+	{"opensource", []string{"opensource", "open source", "github", "контрибуц"}},
+	{"community", []string{"community", "сообщество", "митап", "доклад"}},
+	{"pet", []string{"pet", "пет", "personal", "инди", "свои"}},
+	{"work", []string{"work", "job", "работ", "служба"}},
+	{"pet", []string{"проект"}},
 }
 
 func parseAboutMarkdown(content string) AboutResponse {
@@ -451,9 +461,8 @@ func parseCareerHeader(header string) *CareerStage {
 	parts := strings.Split(header, "|")
 	stage := &CareerStage{Highlights: []string{}}
 
-	if len(parts) >= 1 {
-		stage.Period = strings.TrimSpace(parts[0])
-	}
+	// strings.Split always returns at least one element, so parts[0] is safe.
+	stage.Period = strings.TrimSpace(parts[0])
 	if len(parts) >= 2 {
 		stage.Role = strings.TrimSpace(parts[1])
 	}
@@ -483,10 +492,10 @@ func parseCareerHeader(header string) *CareerStage {
 
 func normalizeStageType(s string) string {
 	clean := strings.ToLower(s)
-	for typeName, patterns := range typeRules {
-		for _, pattern := range patterns {
+	for _, rule := range typeRules {
+		for _, pattern := range rule.Patterns {
 			if strings.Contains(clean, pattern) {
-				return typeName
+				return rule.Type
 			}
 		}
 	}
@@ -498,10 +507,10 @@ func normalizeStageType(s string) string {
 
 func guessStageType(stage *CareerStage) string {
 	text := strings.ToLower(stage.Role + " " + stage.Company)
-	for typeName, patterns := range typeRules {
-		for _, pattern := range patterns {
+	for _, rule := range typeRules {
+		for _, pattern := range rule.Patterns {
 			if strings.Contains(text, pattern) {
-				return typeName
+				return rule.Type
 			}
 		}
 	}

@@ -13,7 +13,7 @@ ANDROID_STAMP := ok
 endif
 
 .PHONY: help install dev-frontend dev-backend build copy-dist serve \
-        test test-frontend test-backend test-coverage fmt vet clean \
+        test test-frontend test-backend test-coverage fmt vet lint clean \
         docker-build docker-up docker-down android apk cap-open
 
 help: # Показывает список доступных таргетов
@@ -29,6 +29,7 @@ help: # Показывает список доступных таргетов
 	@echo   make test-backend    - backend tests only
 	@echo   make test-coverage   - frontend tests with coverage
 	@echo   make fmt             - gofmt + go vet
+	@echo   make lint            - golangci-lint (backend)
 	@echo   make clean           - remove dist/, backend/dist/, server binary
 	@echo   make docker-build    - docker compose build
 	@echo   make docker-up       - docker compose up -d
@@ -70,6 +71,9 @@ test-coverage: # Тесты фронтенда с отчётом покрыти�
 fmt: # Форматирование и статический анализ Go-кода
 	cd backend && gofmt -w .
 	cd backend && go vet ./...
+
+lint: # Статический анализ Go-кода (golangci-lint)
+	cd backend && golangci-lint run ./...
 
 clean: # Удаление артефактов сборки
 	npm run clean

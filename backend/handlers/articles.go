@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -19,9 +20,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
-	json "github.com/goccy/go-json"
 	"golang.org/x/image/draw"
 	"golang.org/x/sync/singleflight"
 
@@ -31,9 +33,63 @@ import (
 )
 
 var ErrOutlineNotFound = errors.New("outline resource not found")
-var reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
+
+// Sentinel-ошибки загрузки статьи: позволяют вызывающему маппить причину
+// промаха кэша в конкретный HTTP-код, не раскрывая внутренности.
+var (
+	errArticleParse  = errors.New("parse article response")
+	errArticleVerify = errors.New("verify article access")
+)
+var (
+	reAttachmentID = regexp.MustCompile(`^[a-zA-Z0-9\-_]+$`)
+	reArticleID    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+)
+
+// isValidArticleID проверяет формат id статьи до похода в Outline, чтобы
+// произвольные URL не превращались в amplification-запросы к CMS.
+func isValidArticleID(id string) bool {
+	if strings.Contains(id, "..") {
+		return false
+	}
+	return reArticleID.MatchString(id)
+}
 
 const attachmentCacheControl = "public, max-age=3600"
+
+// maxAttachmentSize — максимальный размер проксируемого вложения.
+const maxAttachmentSize = 50 << 20 // 50 MB
+
+// maxCacheableAttachmentSize — вложения больше этого размера отдаются клиенту,
+// но не кэшируются (чтобы не раздувать кэш на маленьком VPS).
+const maxCacheableAttachmentSize = 5 << 20 // 5 MB
+
+// maxConcurrentImageDecodes ограничивает число одновременных декодирований
+// изображений: кадр 64 МП → ~256 МБ RGBA, поэтому без ограничения параллельные
+// запросы могут выесть память на маленьком VPS (decompression-bomb / OOM).
+const maxConcurrentImageDecodes = 4
+
+const imageDecodeWaitTimeout = 5 * time.Second
+
+var imageDecodeSem = make(chan struct{}, maxConcurrentImageDecodes)
+
+var (
+	errAttachmentTooLarge = errors.New("attachment too large")
+	errAttachmentEmpty    = errors.New("empty attachment from upstream")
+)
+
+// attachmentUpstreamError переносит HTTP-статус ответа Outline на вложение,
+// чтобы проксировать его клиенту без раскрытия внутренностей апстрима.
+type attachmentUpstreamError struct {
+	status int
+}
+
+func (e *attachmentUpstreamError) Error() string {
+	return fmt.Sprintf("attachment upstream returned %d", e.status)
+}
+
+// maxOutlineResponseBytes ограничивает размер тела ответа Outline API,
+// чтобы защищаться от раздутого/вредоносного ответа (io.ReadAll без лимита).
+const maxOutlineResponseBytes = 32 << 20 // 32 MiB
 
 // defaultImageMaxWidth — максимальная ширина проксируемых изображений.
 // Изображения шире этого значения уменьшаются на бэкенде.
@@ -133,8 +189,13 @@ type ArticleHandler struct {
 	allowAllCollections   bool
 	cache                 *cache.Cache
 	httpClient            *http.Client
+	attachmentClient      *http.Client
 	sfGroup               singleflight.Group
 	indexHTML             []byte
+	stateMu               sync.Mutex
+	verifiedAt            map[string]time.Time
+	pageNotFoundUntil     map[string]time.Time
+	now                   func() time.Time
 }
 
 type OutlineResponse struct {
@@ -225,13 +286,20 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	}
 	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(resp.Body)
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxOutlineResponseBytes))
 	if err != nil {
 		return nil, err
 	}
 
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, ErrOutlineNotFound
+		// Настоящий 404 Outline несёт маркер not_found в теле. Голый 404
+		// (например, от reverse-proxy при неверном OUTLINE_API_URL) не должен
+		// маскироваться под «ресурс не найден» — это ошибка апстрима.
+		if isNotFoundBody(respBody) {
+			return nil, ErrOutlineNotFound
+		}
+		log.Printf("Outline API returned unexpected 404 for %s (check OUTLINE_API_URL)", endpoint)
+		return nil, fmt.Errorf("outline API returned unexpected 404")
 	}
 
 	var outlineResp OutlineResponse
@@ -242,8 +310,7 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	if !outlineResp.OK {
 		log.Printf("Outline API error: %s", string(respBody))
 
-		if bytes.Contains(respBody, []byte("not_found")) ||
-			bytes.Contains(respBody, []byte("Not Found")) {
+		if isNotFoundBody(respBody) {
 			return nil, ErrOutlineNotFound
 		}
 
@@ -253,10 +320,21 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	return outlineResp.Data, nil
 }
 
+// isNotFoundBody определяет, что тело ответа Outline указывает на отсутствующий
+// ресурс (настоящий 404), а не на ошибку конфигурации/прокси.
+func isNotFoundBody(body []byte) bool {
+	return bytes.Contains(body, []byte("not_found")) ||
+		bytes.Contains(body, []byte("Not Found"))
+}
+
 func (h *ArticleHandler) isHidden(doc OutlineDocument) bool {
 	return doc.ArchivedAt != nil || doc.DeletedAt != nil || h.isDraft(doc)
 }
 
+// isDraft определяет, что документ не должен отдаваться публично: не опубликован
+// или помечен тегом draft/wip. Маркеры в теле ([draft]/[wip]/<!-- draft -->) больше
+// не проверяются: статья про саму механику черновиков содержала бы эти подстроки
+// и прятала бы сама себя. Управление черновиком — через тег или publishedAt.
 func (h *ArticleHandler) isDraft(doc OutlineDocument) bool {
 	if doc.PublishedAt == nil {
 		return true
@@ -267,18 +345,6 @@ func (h *ArticleHandler) isDraft(doc OutlineDocument) bool {
 		if tagLower == "draft" || tagLower == "wip" {
 			return true
 		}
-	}
-
-	content := doc.Text
-	if content == "" {
-		content = doc.Content
-	}
-	contentLower := strings.ToLower(content)
-	if strings.Contains(contentLower, "<!-- draft -->") ||
-		strings.Contains(contentLower, "<!-- wip -->") ||
-		strings.Contains(contentLower, "[draft]") ||
-		strings.Contains(contentLower, "[wip]") {
-		return true
 	}
 
 	return false
@@ -527,6 +593,23 @@ func (h *ArticleHandler) fetchAllDocs() ([]OutlineDocument, error) {
 	})
 }
 
+// sortedCollections returns collections in a deterministic order (by name,
+// then ID). Map iteration order is random, and the response is cached for
+// the whole TTL, so an unsorted list would freeze a random order.
+func sortedCollections(collectionsMap map[string]OutlineCollection) []OutlineCollection {
+	out := make([]OutlineCollection, 0, len(collectionsMap))
+	for _, coll := range collectionsMap {
+		out = append(out, coll)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
 func (h *ArticleHandler) ListCollections(c *gin.Context) {
 	cacheKey := "collections_list"
 
@@ -544,7 +627,7 @@ func (h *ArticleHandler) ListCollections(c *gin.Context) {
 	}
 
 	filtered := []OutlineCollection{}
-	for _, coll := range collectionsMap {
+	for _, coll := range sortedCollections(collectionsMap) {
 		if h.isCollectionAllowed(coll.Name) {
 			filtered = append(filtered, coll)
 		}
@@ -638,7 +721,7 @@ func (h *ArticleHandler) ListArticlesStructured(c *gin.Context) {
 	}
 
 	result := []CollectionWithArticles{}
-	for _, coll := range collectionsMap {
+	for _, coll := range sortedCollections(collectionsMap) {
 		if !h.isCollectionAllowed(coll.Name) {
 			continue
 		}
@@ -662,25 +745,180 @@ func (h *ArticleHandler) ListArticlesStructured(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
+// articleRevalidateInterval ограничивает частоту перепроверки доступа к
+// закэшированной статье через documents.info: без этого каждый cache-hit
+// превращался в запрос к Outline. Скрытие/удаление по-прежнему применяется
+// сразу по вебхуку (точечная инвалидация), а без вебхука — не позже окна.
+const articleRevalidateInterval = 30 * time.Second
+
+// articlePageNotFoundTTL — окно негативного кэширования 404 для
+// /articles/<id>: случайные/несуществующие URL не должны на каждый запрос
+// ходить в Outline.
+const articlePageNotFoundTTL = 60 * time.Second
+
+// articlePageNotFoundCacheLimit ограничивает размер карты негативного кэша,
+// чтобы поток случайных URL не раздувал память процесса.
+const articlePageNotFoundCacheLimit = 1024
+
+func (h *ArticleHandler) currentTime() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now()
+}
+
+func (h *ArticleHandler) needsRevalidation(id string) bool {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	verified, ok := h.verifiedAt[id]
+	if !ok {
+		return true
+	}
+	return h.currentTime().Sub(verified) >= articleRevalidateInterval
+}
+
+func (h *ArticleHandler) markVerified(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	if h.verifiedAt == nil {
+		h.verifiedAt = make(map[string]time.Time)
+	}
+	h.verifiedAt[id] = h.currentTime()
+}
+
+func (h *ArticleHandler) forgetVerified(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	delete(h.verifiedAt, id)
+}
+
+func (h *ArticleHandler) isPageNotFoundCached(id string) bool {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	until, ok := h.pageNotFoundUntil[id]
+	if !ok {
+		return false
+	}
+	if !h.currentTime().Before(until) {
+		delete(h.pageNotFoundUntil, id)
+		return false
+	}
+	return true
+}
+
+func (h *ArticleHandler) markPageNotFound(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	if h.pageNotFoundUntil == nil {
+		h.pageNotFoundUntil = make(map[string]time.Time)
+	}
+	now := h.currentTime()
+	if _, exists := h.pageNotFoundUntil[id]; !exists && len(h.pageNotFoundUntil) >= articlePageNotFoundCacheLimit {
+		for k, until := range h.pageNotFoundUntil {
+			if !now.Before(until) {
+				delete(h.pageNotFoundUntil, k)
+			}
+		}
+		for len(h.pageNotFoundUntil) >= articlePageNotFoundCacheLimit {
+			var oldestKey string
+			var oldestUntil time.Time
+			for k, until := range h.pageNotFoundUntil {
+				if oldestKey == "" || until.Before(oldestUntil) {
+					oldestKey = k
+					oldestUntil = until
+				}
+			}
+			delete(h.pageNotFoundUntil, oldestKey)
+		}
+	}
+	h.pageNotFoundUntil[id] = now.Add(articlePageNotFoundTTL)
+}
+
 func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	id := c.Param("id")
 	cacheKey := "article_" + id
 	if cached, found := h.cache.Get(cacheKey); found {
-		log.Printf("[Cache] HIT: %s", cacheKey)
-		c.JSON(http.StatusOK, cached)
-		return
+		article, ok := cached.(Article)
+		if !ok {
+			log.Printf("[Cache] CORRUPTED: %s (type %T), refetching", cacheKey, cached)
+			h.cache.Delete(cacheKey)
+		} else {
+			// Re-validate access: the article may have been unpublished/archived/
+			// drafted since it was cached. Without the Outline webhook firing, the
+			// cache would otherwise serve a hidden article for the whole TTL.
+			// Проверяем не чаще окна ревалидации и под singleflight, чтобы не
+			// устраивать поход в Outline на каждый cache-hit.
+			if !h.needsRevalidation(id) {
+				log.Printf("[Cache] HIT (recently verified): %s", cacheKey)
+				c.JSON(http.StatusOK, article)
+				return
+			}
+
+			result, err, _ := h.sfGroup.Do("verify:"+cacheKey, func() (interface{}, error) {
+				servable, err := h.isArticleServable(context.Background(), id)
+				if errors.Is(err, ErrOutlineNotFound) {
+					// Документ удалён/скрыт: вытесняем fresh и stale, чтобы
+					// статья не отдавалась из кэша и не «восстала» из stale.
+					h.cache.Evict(cacheKey)
+					h.forgetVerified(id)
+					return false, nil
+				}
+				if err != nil {
+					// Outline unavailable — serve the cached copy for resilience,
+					// but back off retries for the revalidation window.
+					log.Printf("[Cache] HIT revalidation failed for %s: %v (serving cached)", cacheKey, err)
+					h.markVerified(id)
+					return true, nil
+				}
+				if servable {
+					h.markVerified(id)
+					return true, nil
+				}
+				h.cache.Evict(cacheKey)
+				h.forgetVerified(id)
+				return false, nil
+			})
+			if err != nil {
+				log.Printf("[Cache] HIT revalidation error for %s: %v (serving cached)", cacheKey, err)
+				c.JSON(http.StatusOK, article)
+				return
+			}
+			servable, _ := result.(bool)
+			if !servable {
+				log.Printf("[Cache] HIT but article no longer servable: %s", cacheKey)
+				c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
+				return
+			}
+			// Вебхук мог вытеснить запись, пока шла ревалидация. Если запись
+			// ещё в кэше — отдаём самую свежую копию; иначе идём на miss.
+			if fresh, ok := h.cache.Get(cacheKey); ok {
+				if freshArticle, ok := fresh.(Article); ok {
+					log.Printf("[Cache] HIT (revalidated): %s", cacheKey)
+					c.JSON(http.StatusOK, freshArticle)
+					return
+				}
+			}
+		}
 	}
 	log.Printf("[Cache] MISS: %s", cacheKey)
 
-	body := map[string]interface{}{
-		"id": id,
-	}
-	data, err := h.callOutlineAPI(c.Request.Context(), "/api/documents.info", body)
+	// singleflight: параллельные запросы одной статьи делают один вызов
+	// documents.info, а не N. Контекст намеренно detached (Background):
+	// результат общий для всех ожидающих и не зависит от отмены первого
+	// вызывающего; httpClient.Timeout (15s) ограничивает ожидание.
+	result, err, _ := h.sfGroup.Do(cacheKey, func() (interface{}, error) {
+		return h.loadArticle(context.Background(), id)
+	})
 	if err != nil {
-		if errors.Is(err, ErrOutlineNotFound) {
-			c.JSON(http.StatusNotFound, gin.H{
-				"error": "Article not found",
-			})
+		switch {
+		case errors.Is(err, ErrOutlineNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
+			return
+		case errors.Is(err, errArticleParse):
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to parse article"})
+			return
+		case errors.Is(err, errArticleVerify):
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to verify article"})
 			return
 		}
 		if article, ok := staleFallback[Article](h.cache, cacheKey); ok {
@@ -688,45 +926,82 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 			c.JSON(http.StatusOK, article)
 			return
 		}
-		c.JSON(http.StatusBadGateway, gin.H{
-			"error": "Failed to fetch article",
-		})
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch article"})
 		return
+	}
+
+	article, ok := result.(Article)
+	if !ok {
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch article"})
+		return
+	}
+	c.JSON(http.StatusOK, article)
+}
+
+// loadArticle загружает статью из Outline, проверяет доступ и кладёт в кэш
+// (fresh + stale). Ошибки нормализованы в sentinel-типы (ErrOutlineNotFound,
+// errArticleParse, errArticleVerify) либо пробрасываются как есть, чтобы
+// вызывающий мог маппить их в HTTP-коды и решать про stale-fallback.
+func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, error) {
+	cacheKey := "article_" + id
+	body := map[string]interface{}{"id": id}
+	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
+	if err != nil {
+		if errors.Is(err, ErrOutlineNotFound) {
+			h.cache.Evict(cacheKey)
+			h.forgetVerified(id)
+		}
+		return Article{}, err
 	}
 
 	var doc OutlineDocument
 	if err := json.Unmarshal(data, &doc); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{
-			"error": "Failed to parse article",
-		})
-		return
+		return Article{}, errArticleParse
 	}
 	if doc.ID == "" {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Article not found",
-		})
-		return
+		h.cache.Evict(cacheKey)
+		h.forgetVerified(id)
+		return Article{}, ErrOutlineNotFound
 	}
 
 	allowed, collectionName, err := h.canServeDocument(doc)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "Failed to verify article",
-		})
-		return
+		return Article{}, errArticleVerify
 	}
 	if !allowed {
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "Article not found",
-		})
-		return
+		h.cache.Evict(cacheKey)
+		h.forgetVerified(id)
+		return Article{}, ErrOutlineNotFound
 	}
 
 	article := h.mapToArticle(doc, collectionName, 0)
-
 	h.cache.Set(cacheKey, article)
 	h.cache.SetStale(cacheKey, article)
-	c.JSON(http.StatusOK, article)
+	h.markVerified(id)
+	return article, nil
+}
+
+// isArticleServable проверяет, что документ по-прежнему публично отдаётся
+// (не скрыт/не черновик и в разрешённой коллекции). Используется при cache-hit,
+// чтобы скрытая статья не отдавалась из кэша, пока вебхук её не сбросил.
+func (h *ArticleHandler) isArticleServable(ctx context.Context, id string) (bool, error) {
+	body := map[string]interface{}{"id": id}
+	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
+	if err != nil {
+		return false, err
+	}
+	var doc OutlineDocument
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return false, err
+	}
+	if doc.ID == "" {
+		return false, nil
+	}
+	allowed, _, err := h.canServeDocument(doc)
+	if err != nil {
+		return false, err
+	}
+	return allowed, nil
 }
 
 func (h *ArticleHandler) canServeDocument(doc OutlineDocument) (bool, string, error) {
@@ -871,10 +1146,21 @@ func (h *ArticleHandler) getSearchIndex() ([]searchEntry, error) {
 	})
 }
 
+const (
+	// maxSearchQueryLen bounds the query string to keep substring matching cheap.
+	maxSearchQueryLen = 200
+	// maxSearchResults caps the response size for broad queries.
+	maxSearchResults = 50
+)
+
 func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	query := c.Query("q")
 	if query == "" {
 		c.JSON(http.StatusOK, []Article{})
+		return
+	}
+	if utf8.RuneCountInString(query) > maxSearchQueryLen {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Query is too long"})
 		return
 	}
 
@@ -914,6 +1200,10 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 		}
 		return results[i].CreatedAt > results[j].CreatedAt
 	})
+
+	if len(results) > maxSearchResults {
+		results = results[:maxSearchResults]
+	}
 
 	c.JSON(http.StatusOK, results)
 }
@@ -1017,16 +1307,24 @@ func NewArticleHandler(cacheManager *cache.Cache) *ArticleHandler {
 		}
 	}
 
+	transport := &http.Transport{
+		MaxIdleConns:        100,
+		MaxIdleConnsPerHost: 20,
+		MaxConnsPerHost:     50,
+		IdleConnTimeout:     90 * time.Second,
+		DisableCompression:  false,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
 	httpClient := &http.Client{
-		Timeout: 15 * time.Second,
-		Transport: &http.Transport{
-			MaxIdleConns:        100,
-			MaxIdleConnsPerHost: 20,
-			MaxConnsPerHost:     50,
-			IdleConnTimeout:     90 * time.Second,
-			DisableCompression:  false,
-			TLSHandshakeTimeout: 5 * time.Second,
-		},
+		Timeout:   15 * time.Second,
+		Transport: transport,
+	}
+	// attachmentClient — отдельный клиент с щедрым таймаутом: общий
+	// httpClient.Timeout=15s обрезает скачивание вложений до 50 МБ на медленном
+	// соединении. Transport общий (пул соединений не дублируется).
+	attachmentClient := &http.Client{
+		Timeout:   120 * time.Second,
+		Transport: transport,
 	}
 
 	indexHTML, err := os.ReadFile("./dist/index.html")
@@ -1045,6 +1343,7 @@ func NewArticleHandler(cacheManager *cache.Cache) *ArticleHandler {
 		allowAllCollections:   len(allowedMap) == 0,
 		cache:                 cacheManager,
 		httpClient:            httpClient,
+		attachmentClient:      attachmentClient,
 		indexHTML:             indexHTML,
 	}
 }
@@ -1062,7 +1361,7 @@ func (h *ArticleHandler) isCollectionAllowed(name string) bool {
 // маленькое, формат не поддерживается, декодирование не удалось, число
 // пикселей слишком велико (защита от decompression-bomb) или результат
 // перекодировки не меньше исходного.
-func optimizeImage(body []byte, contentType string) ([]byte, string) {
+func optimizeImage(ctx context.Context, body []byte, contentType string) ([]byte, string) {
 	ct := strings.ToLower(contentType)
 	var format string
 	switch {
@@ -1083,6 +1382,19 @@ func optimizeImage(body []byte, contentType string) ([]byte, string) {
 	}
 	maxW := imageMaxWidth()
 	if cfg.Width <= maxW {
+		return body, contentType
+	}
+
+	// Ограничиваем одновременные декодирования семафором: каждый кадр до 64 МП
+	// аллоцирует ~256 МБ RGBA, поэтому параллельные запросы не должны декодировать
+	// изображения без ограничения. Если слот не освободился за imageDecodeWaitTimeout,
+	// отдаём исходные байты без перекодировки, чтобы не блокировать запрос.
+	waitCtx, cancel := context.WithTimeout(ctx, imageDecodeWaitTimeout)
+	defer cancel()
+	select {
+	case imageDecodeSem <- struct{}{}:
+		defer func() { <-imageDecodeSem }()
+	case <-waitCtx.Done():
 		return body, contentType
 	}
 
@@ -1117,6 +1429,126 @@ func optimizeImage(body []byte, contentType string) ([]byte, string) {
 	return buf.Bytes(), newCT
 }
 
+// isSafeAttachmentContentType возвращает true для типов, которые можно отдавать
+// без Content-Security-Policy: sandbox (растровые изображения, PDF, текст).
+// Всё остальное (HTML, SVG, octet-stream, …) отдаётся под sandbox + nosniff,
+// чтобы предотвратить исполнение скриптов из загруженного контента.
+func isSafeAttachmentContentType(contentType string) bool {
+	base := strings.ToLower(contentType)
+	if i := strings.IndexByte(base, ';'); i >= 0 {
+		base = strings.TrimSpace(base[:i])
+	}
+	switch base {
+	case "image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp",
+		"image/tiff", "image/avif", "application/pdf", "text/plain":
+		return true
+	}
+	return false
+}
+
+// serveAttachment отдаёт вложение из кэша или только что загруженного,
+// проставляя заголовки безопасности (nosniff всегда; sandbox для небезопасных
+// типов).
+func serveAttachment(c *gin.Context, data *AttachmentCache) {
+	for k, v := range data.Headers {
+		c.Header(k, v)
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	if !isSafeAttachmentContentType(data.ContentType) {
+		c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
+	}
+	c.Data(http.StatusOK, data.ContentType, data.Body)
+}
+
+// attachmentHTTPClient возвращает клиент для скачивания вложений. Отдельный
+// attachmentClient имеет щедрый таймаут; в тестах может быть не задан — тогда
+// используется общий httpClient.
+func (h *ArticleHandler) attachmentHTTPClient() *http.Client {
+	if h.attachmentClient != nil {
+		return h.attachmentClient
+	}
+	return h.httpClient
+}
+
+// loadAttachment загружает вложение из Outline и оптимизирует изображение.
+// Кэш не заполняет: решение о кэшировании принимает вызывающий (зависит от
+// If-None-Match и размера). Вызывается внутри singleflight, поэтому не
+// привязан к контексту одного запроса (иначе отмена одного запроса сорвала бы
+// общий загрузку для всех ожидающих).
+func (h *ArticleHandler) loadAttachment(id string) (*AttachmentCache, error) {
+	url := h.outlineURL + "/api/attachments.redirect?id=" + id
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+h.apiKey)
+
+	resp, err := h.attachmentHTTPClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, &attachmentUpstreamError{status: resp.StatusCode}
+	}
+
+	limited := io.LimitReader(resp.Body, maxAttachmentSize+1)
+	body, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxAttachmentSize {
+		return nil, errAttachmentTooLarge
+	}
+	if len(body) == 0 {
+		return nil, errAttachmentEmpty
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	body, contentType = optimizeImage(context.Background(), body, contentType)
+
+	sum := sha256.Sum256(body)
+	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))
+
+	headers := map[string]string{
+		"Cache-Control": attachmentCacheControl,
+		"ETag":          etag,
+	}
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		headers["Content-Disposition"] = cd
+	}
+
+	return &AttachmentCache{
+		Body:        body,
+		ContentType: contentType,
+		ETag:        etag,
+		Headers:     headers,
+	}, nil
+}
+
+// writeAttachmentError маппит ошибку загрузки вложения в HTTP-код: 401/403
+// апстрима означают проблему с серверным API-ключом и отдаются как 502,
+// остальные статусы апстрима проксируются как есть, «too large» → 413,
+// пустое тело/сбой → 502.
+func writeAttachmentError(c *gin.Context, err error) {
+	var upErr *attachmentUpstreamError
+	switch {
+	case errors.As(err, &upErr):
+		if upErr.status == http.StatusUnauthorized || upErr.status == http.StatusForbidden {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch attachment"})
+			return
+		}
+		c.Status(upErr.status)
+	case errors.Is(err, errAttachmentTooLarge):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Attachment too large"})
+	case errors.Is(err, errAttachmentEmpty):
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Empty attachment from upstream"})
+	default:
+		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch attachment"})
+	}
+}
+
 func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	id := c.Query("id")
 	if id == "" {
@@ -1129,6 +1561,8 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 	}
 
 	cacheKey := "attachment_" + id
+
+	// Попадание в кэш: отдаём с заголовками безопасности; ETag + If-None-Match → 304.
 	if cached, found := h.cache.Get(cacheKey); found {
 		if data, ok := cached.(*AttachmentCache); ok {
 			if data.ETag != "" && c.GetHeader("If-None-Match") == data.ETag {
@@ -1137,91 +1571,109 @@ func (h *ArticleHandler) ProxyOutlineAttachment(c *gin.Context) {
 				c.Status(http.StatusNotModified)
 				return
 			}
-			for k, v := range data.Headers {
-				c.Header(k, v)
-			}
-			c.Data(http.StatusOK, data.ContentType, data.Body)
+			serveAttachment(c, data)
 			return
 		}
 		h.cache.Delete(cacheKey)
 	}
 
-	url := h.outlineURL + "/api/attachments.redirect?id=" + id
-	req, err := http.NewRequestWithContext(c.Request.Context(), "GET", url, nil)
+	// Промах кэша: singleflight сворачивает параллельные запросы одного id в один
+	// поход к Outline (thundering herd).
+	result, err, _ := h.sfGroup.Do(cacheKey, func() (interface{}, error) {
+		return h.loadAttachment(id)
+	})
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create request"})
+		writeAttachmentError(c, err)
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+h.apiKey)
-
-	resp, err := h.httpClient.Do(req)
-	if err != nil {
+	data, ok := result.(*AttachmentCache)
+	if !ok {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch attachment"})
 		return
 	}
-	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		c.Status(resp.StatusCode)
-		return
-	}
-
-	const maxAttachmentSize = 50 << 20 // 50 MB
-
-	limited := io.LimitReader(resp.Body, maxAttachmentSize+1)
-	body, err := io.ReadAll(limited)
-	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to read attachment"})
-		return
-	}
-	if len(body) > maxAttachmentSize {
-		c.JSON(http.StatusGatewayTimeout, gin.H{"error": "Attachment too large"})
-		return
-	}
-	if len(body) == 0 {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "Empty attachment from upstream"})
-		return
-	}
-
-	contentType := resp.Header.Get("Content-Type")
-
-	body, contentType = optimizeImage(body, contentType)
-
-	sum := sha256.Sum256(body)
-	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))
-
-	if c.GetHeader("If-None-Match") == etag {
+	// Свежезагруженное вложение с совпадающим If-None-Match → 304 без кэширования.
+	if data.ETag != "" && c.GetHeader("If-None-Match") == data.ETag {
 		c.Header("Cache-Control", attachmentCacheControl)
-		c.Header("ETag", etag)
+		c.Header("ETag", data.ETag)
 		c.Status(http.StatusNotModified)
 		return
 	}
 
-	h.cache.Set(cacheKey, &AttachmentCache{
-		Body:        body,
-		ContentType: contentType,
-		ETag:        etag,
-		Headers: map[string]string{
-			"Cache-Control": attachmentCacheControl,
-			"ETag":          etag,
-		},
-	})
-
-	c.Header("Cache-Control", attachmentCacheControl)
-	c.Header("ETag", etag)
-	c.Data(http.StatusOK, contentType, body)
+	// Кэшируем только вложения ≤ maxCacheableAttachmentSize; большие отдаются как есть.
+	if len(data.Body) <= maxCacheableAttachmentSize {
+		h.cache.Set(cacheKey, data)
+	}
+	serveAttachment(c, data)
 }
 
-func (h *ArticleHandler) GetPublicArticle(id string) (*Article, bool) {
+// FindPublicArticle ищет статью по ID в публичном списке.
+// Возвращает (article, nil) — найдена; (nil, nil) — в списке нет;
+// (nil, err) — источник недоступен.
+func (h *ArticleHandler) FindPublicArticle(id string) (*Article, error) {
 	articles, err := h.getPublicArticles()
 	if err != nil {
-		return nil, false
+		return nil, err
 	}
 	for i := range articles {
 		if articles[i].ID == id {
 			article := articles[i]
-			return &article, true
+			return &article, nil
 		}
 	}
-	return nil, false
+	return nil, nil
+}
+
+func (h *ArticleHandler) GetPublicArticle(id string) (*Article, bool) {
+	article, err := h.FindPublicArticle(id)
+	if err != nil {
+		return nil, false
+	}
+	return article, article != nil
+}
+
+// ArticlePublicStatus проверяет, отдаётся ли статья публично, в обход
+// кэшированного списка. (true, nil) — отдаётся; (false, ErrOutlineNotFound) —
+// не существует или скрыта; (false, err) — источник недоступен.
+func (h *ArticleHandler) ArticlePublicStatus(ctx context.Context, id string) (bool, error) {
+	if _, err := h.fetchServableDocumentByID(ctx, id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ResolveArticlePage определяет, следует ли отдавать страницу /articles/<id>.
+// Быстрый путь — кэшированный публичный список; если статьи в нём нет,
+// выполняется свежая проверка в Outline (чтобы недавно опубликованные статьи
+// не получали 404 при устаревшем кэше или сбое вебхука). Проверка идёт под
+// singleflight, а отрицательный результат кэшируется на 60с, чтобы случайные
+// URL не создавали поток запросов в Outline. Если источник недоступен,
+// страница отдаётся (graceful degradation), а не 404.
+func (h *ArticleHandler) ResolveArticlePage(ctx context.Context, id string) bool {
+	if !isValidArticleID(id) {
+		return false
+	}
+	if article, err := h.FindPublicArticle(id); err == nil && article != nil {
+		return true
+	}
+	if h.isPageNotFoundCached(id) {
+		return false
+	}
+	result, _, _ := h.sfGroup.Do("resolve:"+id, func() (interface{}, error) {
+		if h.isPageNotFoundCached(id) {
+			return false, nil
+		}
+		// Контекст detached: результат общий для всех ожидающих singleflight,
+		// отмена первого запроса не должна срывать проверку остальным.
+		if _, err := h.ArticlePublicStatus(context.Background(), id); err != nil {
+			if errors.Is(err, ErrOutlineNotFound) {
+				h.markPageNotFound(id)
+				return false, nil
+			}
+			return true, nil
+		}
+		return true, nil
+	})
+	ok, _ := result.(bool)
+	return ok
 }
