@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -393,6 +394,43 @@ func TestLoadUses(t *testing.T) {
 			t.Errorf("documents.list calls = %d, want 1", mock.count("/api/documents.list"))
 		}
 	})
+}
+
+func TestGetUsesHiddenWithWarmStale(t *testing.T) {
+	t.Setenv("USES_DOCUMENT_ID", "doc-1")
+	var unavailable atomic.Bool
+	hidden := infoRoute(OutlineDocument{ID: "doc-1", Text: sampleUsesMarkdown})
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			if unavailable.Load() {
+				http.Error(w, "upstream failure", http.StatusInternalServerError)
+				return
+			}
+			hidden(w, r)
+		},
+	})
+	h := newUsesTestHandler(t, mock)
+	h.cache.SetStale("uses_page", UsesResponse{LastUpdated: "stale"})
+
+	get := func() *httptest.ResponseRecorder {
+		return performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/uses", h.GetUses)
+		}, http.MethodGet, "/api/uses", nil)
+	}
+
+	w := get()
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (stale must not resurrect hidden uses doc), body=%s", w.Code, w.Body.String())
+	}
+	if _, found := h.cache.GetStale("uses_page"); found {
+		t.Error("stale uses cache must be evicted after not-found")
+	}
+
+	unavailable.Store(true)
+	w = get()
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (evicted stale must not resurrect hidden uses doc during outage), body=%s", w.Code, w.Body.String())
+	}
 }
 
 func TestGetUses(t *testing.T) {

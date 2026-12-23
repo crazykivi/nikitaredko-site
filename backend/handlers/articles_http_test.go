@@ -2034,6 +2034,9 @@ func TestCachedFetchNotFoundSkipsStale(t *testing.T) {
 	if !errors.Is(err, ErrOutlineNotFound) {
 		t.Fatalf("err = %v, want ErrOutlineNotFound", err)
 	}
+	if _, found := c.GetStale("k"); found {
+		t.Error("stale cache must be evicted on not-found so hidden content cannot resurrect")
+	}
 }
 
 func TestFindPublicArticle(t *testing.T) {
