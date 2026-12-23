@@ -21,12 +21,21 @@ RUN go mod download
 COPY backend/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -o server .
 
-FROM alpine:3.20
+FROM alpine:3.22
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY --from=backend-builder /app/server .
 COPY --from=frontend-builder /app/dist ./dist
 
+RUN adduser -D -u 1000 appuser && chown -R appuser:appuser /app
+USER appuser
+
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+  CMD wget --no-verbose --tries=1 --spider http://localhost:8080/api/cache/health || exit 1
+
+STOPSIGNAL SIGTERM
+
 CMD ["./server", "-s"]
