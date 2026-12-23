@@ -535,6 +535,163 @@ func TestGetArticle_HitRevalidationSingleflightAndBackoff(t *testing.T) {
 	}
 }
 
+// TestGetArticle_HitRevalidationEvictsUnservable проверяет, что при
+// ревалидации cache-hit скрытая (archived/draft) или удалённая (404 not_found)
+// статья возвращает 404, а её fresh- и stale-копии вытесняются, чтобы при
+// последующей недоступности Outline статья не «восстала» из stale.
+func TestGetArticle_HitRevalidationEvictsUnservable(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+
+	type mode int
+	const (
+		modeServable mode = iota
+		modeArchived
+		modeNotFound
+		modeDown
+	)
+
+	var mu sync.Mutex
+	current := modeServable
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			m := current
+			mu.Unlock()
+			switch m {
+			case modeArchived:
+				okData(w, OutlineDocument{
+					ID: "a1", Title: "Hello", Text: "Body",
+					PublishedAt: &pub, ArchivedAt: &archived, CollectionID: "c1",
+				})
+			case modeNotFound:
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+			case modeDown:
+				http.Error(w, "outline down", http.StatusInternalServerError)
+			default:
+				okData(w, OutlineDocument{
+					ID: "a1", Title: "Hello", Text: "Body",
+					PublishedAt: &pub, CollectionID: "c1",
+				})
+			}
+		},
+	})
+	setMode := func(m mode) {
+		mu.Lock()
+		current = m
+		mu.Unlock()
+	}
+	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+
+	assertEvicted := func(t *testing.T) {
+		t.Helper()
+		if _, found := h.cache.Get("article_a1"); found {
+			t.Error("fresh article cache should be evicted for unservable article")
+		}
+		if _, found := h.cache.GetStale("article_a1"); found {
+			t.Error("stale article cache should be evicted for unservable article")
+		}
+	}
+
+	t.Run("hidden article", func(t *testing.T) {
+		setMode(modeServable)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+			t.Fatalf("warmup status = %d, want 200", w.Code)
+		}
+		now = now.Add(articleRevalidateInterval + time.Second)
+		setMode(modeArchived)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+			t.Fatalf("hidden after revalidation status = %d, want 404", w.Code)
+		}
+		assertEvicted(t)
+
+		setMode(modeDown)
+		if w := doGetArticle(t, h, "a1"); w.Code == http.StatusOK {
+			t.Fatalf("status = %d, want non-200; evicted stale must not resurrect hidden article", w.Code)
+		}
+	})
+
+	t.Run("deleted article", func(t *testing.T) {
+		setMode(modeServable)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+			t.Fatalf("warmup status = %d, want 200", w.Code)
+		}
+		now = now.Add(articleRevalidateInterval + time.Second)
+		setMode(modeNotFound)
+		if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+			t.Fatalf("deleted after revalidation status = %d, want 404 (not cached 200)", w.Code)
+		}
+		assertEvicted(t)
+
+		setMode(modeDown)
+		if w := doGetArticle(t, h, "a1"); w.Code == http.StatusOK {
+			t.Fatalf("status = %d, want non-200; evicted stale must not resurrect deleted article", w.Code)
+		}
+	})
+}
+
+// TestGetArticle_MissNotFoundEvictsStale проверяет, что при промахе кэша
+// (например, после истечения TTL) скрытая статья, вернувшая ErrOutlineNotFound,
+// также вытесняет stale-копию: иначе следующий запрос при недоступном Outline
+// отдаст скрытую статью из stale с 200.
+func TestGetArticle_MissNotFoundEvictsStale(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+
+	var mu sync.Mutex
+	hidden := false
+	down := false
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			isHidden, isDown := hidden, down
+			mu.Unlock()
+			if isDown {
+				http.Error(w, "outline down", http.StatusInternalServerError)
+				return
+			}
+			doc := OutlineDocument{
+				ID: "a1", Title: "Hello", Text: "Body",
+				PublishedAt: &pub, CollectionID: "c1",
+			}
+			if isHidden {
+				doc.ArchivedAt = &archived
+			}
+			okData(w, doc)
+		},
+	})
+	h := newHTTPTestHandler(t, mock)
+
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusOK {
+		t.Fatalf("warmup status = %d, want 200", w.Code)
+	}
+	h.cache.Flush() // fresh истёк, stale остался
+
+	mu.Lock()
+	hidden = true
+	mu.Unlock()
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+		t.Fatalf("hidden on cache miss status = %d, want 404", w.Code)
+	}
+	if _, found := h.cache.GetStale("article_a1"); found {
+		t.Error("stale article cache should be evicted on not-found miss")
+	}
+
+	mu.Lock()
+	hidden = false
+	down = true
+	mu.Unlock()
+	if w := doGetArticle(t, h, "a1"); w.Code == http.StatusOK {
+		t.Fatalf("status = %d, want non-200; stale must not resurrect hidden article", w.Code)
+	}
+}
+
 func TestGetArticle_StaleFallback(t *testing.T) {
 	pub := "2025-02-01T00:00:00Z"
 
@@ -599,6 +756,9 @@ func TestGetArticle_StaleFallback(t *testing.T) {
 		w := doGetArticle(t, h, "a1")
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404 (stale must not mask a real 404), body=%s", w.Code, w.Body.String())
+		}
+		if _, found := h.cache.GetStale("article_a1"); found {
+			t.Error("stale article cache should be evicted on 404 from outline")
 		}
 	})
 }

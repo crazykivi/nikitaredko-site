@@ -761,6 +761,12 @@ func (h *ArticleHandler) markVerified(id string) {
 	h.verifiedAt[id] = h.currentTime()
 }
 
+func (h *ArticleHandler) forgetVerified(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	delete(h.verifiedAt, id)
+}
+
 func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	id := c.Param("id")
 	cacheKey := "article_" + id
@@ -783,6 +789,13 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 
 			result, err, _ := h.sfGroup.Do("verify:"+cacheKey, func() (interface{}, error) {
 				servable, err := h.isArticleServable(context.Background(), id)
+				if errors.Is(err, ErrOutlineNotFound) {
+					// Документ удалён/скрыт: вытесняем fresh и stale, чтобы
+					// статья не отдавалась из кэша и не «восстала» из stale.
+					h.cache.Evict(cacheKey)
+					h.forgetVerified(id)
+					return false, nil
+				}
 				if err != nil {
 					// Outline unavailable — serve the cached copy for resilience,
 					// but back off retries for the revalidation window.
@@ -794,6 +807,8 @@ func (h *ArticleHandler) GetArticle(c *gin.Context) {
 					h.markVerified(id)
 					return true, nil
 				}
+				h.cache.Evict(cacheKey)
+				h.forgetVerified(id)
 				return false, nil
 			})
 			if err != nil {
@@ -865,6 +880,10 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 	body := map[string]interface{}{"id": id}
 	data, err := h.callOutlineAPI(ctx, "/api/documents.info", body)
 	if err != nil {
+		if errors.Is(err, ErrOutlineNotFound) {
+			h.cache.Evict(cacheKey)
+			h.forgetVerified(id)
+		}
 		return Article{}, err
 	}
 
@@ -873,6 +892,8 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 		return Article{}, errArticleParse
 	}
 	if doc.ID == "" {
+		h.cache.Evict(cacheKey)
+		h.forgetVerified(id)
 		return Article{}, ErrOutlineNotFound
 	}
 
@@ -881,6 +902,8 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 		return Article{}, errArticleVerify
 	}
 	if !allowed {
+		h.cache.Evict(cacheKey)
+		h.forgetVerified(id)
 		return Article{}, ErrOutlineNotFound
 	}
 
