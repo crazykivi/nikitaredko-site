@@ -119,7 +119,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       включая «не найдено» → спрятанный/удалённый About/Uses вечно отдаётся из stale (200). Выровнять по
       семантике `GetArticle`: `errors.Is(err, ErrOutlineNotFound/errAboutNotFound/errUsesNotFound)` → не отдавать
       stale, пробрасывать ошибку. _Сделано в PR #134 (`6900eee`): тесты `TestCachedFetchStaleFallback` +
-      `TestCachedFetchNotFoundSkipsStale`._
+      `TestCachedFetchNotFoundSkipsStale`; `506b66f` — stale-копия вытесняется при not-found (иначе скрытый
+      About/Uses «восставал» из stale при следующей недоступности Outline); тесты `TestGetAboutHiddenWithWarmStale`,
+      `TestGetUsesHiddenWithWarmStale`._
 - [x] about/uses: контроль доступа (нет `isHidden`/allowlist/`canServeDocument`; ветка `ABOUT_DOCUMENT_ID` без проверки;
       берётся первый матч, а не самый свежий); `%w` в ошибках; не отдавать `err.Error()` клиенту; глотание ошибки
       unmarshal → 404 вместо 502; singleflight + stale-fallback. _Сделано в `fix/backend-access-control`: хелперы
