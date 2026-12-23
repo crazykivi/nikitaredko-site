@@ -68,6 +68,8 @@ const maxCacheableAttachmentSize = 5 << 20 // 5 MB
 // запросы могут выесть память на маленьком VPS (decompression-bomb / OOM).
 const maxConcurrentImageDecodes = 4
 
+const imageDecodeWaitTimeout = 5 * time.Second
+
 var imageDecodeSem = make(chan struct{}, maxConcurrentImageDecodes)
 
 var (
@@ -1359,7 +1361,7 @@ func (h *ArticleHandler) isCollectionAllowed(name string) bool {
 // маленькое, формат не поддерживается, декодирование не удалось, число
 // пикселей слишком велико (защита от decompression-bomb) или результат
 // перекодировки не меньше исходного.
-func optimizeImage(body []byte, contentType string) ([]byte, string) {
+func optimizeImage(ctx context.Context, body []byte, contentType string) ([]byte, string) {
 	ct := strings.ToLower(contentType)
 	var format string
 	switch {
@@ -1385,9 +1387,16 @@ func optimizeImage(body []byte, contentType string) ([]byte, string) {
 
 	// Ограничиваем одновременные декодирования семафором: каждый кадр до 64 МП
 	// аллоцирует ~256 МБ RGBA, поэтому параллельные запросы не должны декодировать
-	// изображения без ограничения.
-	imageDecodeSem <- struct{}{}
-	defer func() { <-imageDecodeSem }()
+	// изображения без ограничения. Если слот не освободился за imageDecodeWaitTimeout,
+	// отдаём исходные байты без перекодировки, чтобы не блокировать запрос.
+	waitCtx, cancel := context.WithTimeout(ctx, imageDecodeWaitTimeout)
+	defer cancel()
+	select {
+	case imageDecodeSem <- struct{}{}:
+		defer func() { <-imageDecodeSem }()
+	case <-waitCtx.Done():
+		return body, contentType
+	}
 
 	src, _, err := image.Decode(bytes.NewReader(body))
 	if err != nil {
@@ -1497,7 +1506,7 @@ func (h *ArticleHandler) loadAttachment(id string) (*AttachmentCache, error) {
 	}
 
 	contentType := resp.Header.Get("Content-Type")
-	body, contentType = optimizeImage(body, contentType)
+	body, contentType = optimizeImage(context.Background(), body, contentType)
 
 	sum := sha256.Sum256(body)
 	etag := fmt.Sprintf(`"att-%s"`, hex.EncodeToString(sum[:16]))
