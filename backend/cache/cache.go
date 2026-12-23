@@ -64,6 +64,68 @@ func (c *Cache) Set(key string, value interface{}) {
 func (c *Cache) Delete(key string) {
 	c.cache.Delete(key)
 }
+
+// Evict удаляет ключ из fresh- и stale-кэша. Для точечной инвалидации:
+// удалённая/скрытая статья не должна «восставать» из stale при недоступном
+// Outline, а unrelated-ключи при этом остаются нетронутыми.
+func (c *Cache) Evict(key string) {
+	c.cache.Delete(key)
+	c.staleMu.Lock()
+	delete(c.stale, key)
+	c.staleMu.Unlock()
+}
+
+// EvictPrefix удаляет все fresh- и stale-ключи с заданным префиксом, не
+// затрагивая вложения (они контент-адресуемы и вебхуками не сбрасываются).
+func (c *Cache) EvictPrefix(prefix string) int {
+	if strings.HasPrefix(prefix, attachmentKeyPrefix) ||
+		strings.HasPrefix(attachmentKeyPrefix, prefix) {
+		return 0
+	}
+
+	items := c.cache.Items() // возвращает копию — безопасно удалять во время итерации
+	removed := 0
+	for k := range items {
+		if !strings.HasPrefix(k, prefix) || strings.HasPrefix(k, attachmentKeyPrefix) {
+			continue
+		}
+		c.cache.Delete(k)
+		removed++
+	}
+
+	c.staleMu.Lock()
+	for k := range c.stale {
+		if !strings.HasPrefix(k, prefix) || strings.HasPrefix(k, attachmentKeyPrefix) {
+			continue
+		}
+		delete(c.stale, k)
+		removed++
+	}
+	c.staleMu.Unlock()
+	return removed
+}
+
+// InvalidateDocument точечно сбрасывает кэш одного документа Outline:
+// его статью и OG-картинку, а также производные от списка статей ключи
+// (списки, поиск, RSS/sitemap, about/uses — любой из них мог быть этим
+// документом). Кэш и stale остальных статей сохраняются.
+func (c *Cache) InvalidateDocument(id string) {
+	c.Evict("article_" + id)
+	c.Evict("og_" + id)
+	for _, key := range []string{
+		"all_docs_raw",
+		"articles_list",
+		"articles_structured",
+		"search_index",
+		"public_articles_processed",
+		"about_page",
+		"uses_page",
+	} {
+		c.Evict(key)
+	}
+	feeds := c.EvictPrefix("rss_feed") + c.EvictPrefix("sitemap_feed")
+	log.Printf("[Cache] Document %s invalidated (related keys + %d feed keys)", id, feeds)
+}
 func (c *Cache) Flush() {
 	c.cache.Flush()
 	log.Println("[Cache] Flushed")
@@ -85,9 +147,12 @@ func (c *Cache) GetStale(key string) (interface{}, bool) {
 	return v, ok
 }
 
-// FlushContent удаляет всё закэшированное содержимое, кроме вложений.
-// Вебхук об изменении статьи должен сбросить списки и статьи, но не
+// FlushContent удаляет всё закэшированное содержимое, кроме вложений, включая
+// stale-копии. Вебхук об изменении статьи должен сбросить списки и статьи, но не
 // вложения (они контент-адресуемы и меняются редко).
+//
+// Stale-копии удаляются намеренно: иначе скрытая/черновая статья «восстаёт» из
+// stale, когда Outline недоступен (см. GetArticle stale-fallback).
 func (c *Cache) FlushContent() {
 	items := c.cache.Items() // возвращает копию — безопасно удалять во время итерации
 	removed := 0
@@ -98,7 +163,19 @@ func (c *Cache) FlushContent() {
 		c.cache.Delete(k)
 		removed++
 	}
-	log.Printf("[Cache] Content flushed (%d keys, attachments kept)", removed)
+
+	c.staleMu.Lock()
+	staleRemoved := 0
+	for k := range c.stale {
+		if strings.HasPrefix(k, attachmentKeyPrefix) {
+			continue
+		}
+		delete(c.stale, k)
+		staleRemoved++
+	}
+	c.staleMu.Unlock()
+
+	log.Printf("[Cache] Content flushed (%d keys, %d stale, attachments kept)", removed, staleRemoved)
 }
 func (c *Cache) Keys() []string {
 	items := c.cache.Items()

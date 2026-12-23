@@ -487,6 +487,27 @@ func TestGetArticle_StaleFallback(t *testing.T) {
 	})
 }
 
+// TestGetArticle_StaleEvictionOnFlushContent воспроизводит регрессию: статья
+// показана, затем в Outline её скрывают/ставят в draft и вебхук сбрасывает
+// контент (FlushContent). Если stale-копия переживает сброс, а Outline в этот
+// момент недоступен (500), GetArticle «восстаёт» из stale и отдаёт скрытую
+// статью с 200. После фикса stale удаляется при FlushContent → не 200.
+func TestGetArticle_StaleEvictionOnFlushContent(t *testing.T) {
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/documents.info": errorRoute(http.StatusInternalServerError),
+	})
+	h := newHTTPTestHandler(t, mock)
+	h.cache.Set("article_a1", Article{ID: "a1", Title: "Hello"})
+	h.cache.SetStale("article_a1", Article{ID: "a1", Title: "Hello"})
+
+	h.cache.FlushContent() // вебхук: контент изменился (статью скрыли/в draft)
+
+	w := doGetArticle(t, h, "a1") // Outline недоступен, fresh-данных нет
+	if w.Code == http.StatusOK {
+		t.Fatalf("status = %d, want non-200; stale must not resurrect hidden article; body=%s", w.Code, w.Body.String())
+	}
+}
+
 func TestCanServeDocument(t *testing.T) {
 	pub := "2025-01-01T00:00:00Z"
 	blogColl := map[string]OutlineCollection{

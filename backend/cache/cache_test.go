@@ -191,3 +191,84 @@ func TestCache_FlushContent(t *testing.T) {
 		t.Error("attachment key should survive FlushContent")
 	}
 }
+
+func TestCache_Evict(t *testing.T) {
+	c := New()
+
+	c.Set("article_x", "fresh")
+	c.SetStale("article_x", "last-good")
+	c.Set("article_y", "fresh-y")
+	c.SetStale("article_y", "stale-y")
+
+	c.Evict("article_x")
+
+	if _, found := c.Get("article_x"); found {
+		t.Error("fresh key should be evicted")
+	}
+	if _, found := c.GetStale("article_x"); found {
+		t.Error("stale key should be evicted")
+	}
+	if _, found := c.Get("article_y"); !found {
+		t.Error("unrelated fresh key should survive Evict")
+	}
+	if _, found := c.GetStale("article_y"); !found {
+		t.Error("unrelated stale key should survive Evict")
+	}
+}
+
+func TestCache_EvictPrefix(t *testing.T) {
+	c := New()
+
+	c.Set("rss_feed", "a")
+	c.SetStale("rss_feed:host", "b")
+	c.Set("sitemap_feed", "c")
+	c.Set("attachment_rss_feed", "keep")
+
+	if n := c.EvictPrefix("rss_feed"); n != 2 {
+		t.Errorf("removed = %d, want 2", n)
+	}
+	if _, found := c.Get("rss_feed"); found {
+		t.Error("fresh prefixed key should be evicted")
+	}
+	if _, found := c.GetStale("rss_feed:host"); found {
+		t.Error("stale prefixed key should be evicted")
+	}
+	if _, found := c.Get("sitemap_feed"); !found {
+		t.Error("non-matching key should survive EvictPrefix")
+	}
+	if _, found := c.Get("attachment_rss_feed"); !found {
+		t.Error("attachment key should never be evicted by webhook invalidation")
+	}
+}
+
+func TestCache_EvictPrefixCannotEvictAttachments(t *testing.T) {
+	c := New()
+	c.Set("attachment_abc", "binary")
+
+	if n := c.EvictPrefix("attachment_"); n != 0 {
+		t.Errorf("removed = %d, want 0", n)
+	}
+	if _, found := c.Get("attachment_abc"); !found {
+		t.Error("attachment key should survive attachment prefix invalidation")
+	}
+}
+
+// TestCache_FlushContentClearsStale проверяет, что сброс контента по вебхуку
+// удаляет и stale-копии (иначе скрытая/черновая статья «восстаёт» из stale,
+// когда Outline недоступен). Вложения в stale сохраняются — как и fresh-ключи.
+func TestCache_FlushContentClearsStale(t *testing.T) {
+	c := New()
+
+	c.Set("article_x", "fresh")
+	c.SetStale("article_x", "last-good")
+	c.SetStale("attachment_y", "att-stale")
+
+	c.FlushContent()
+
+	if _, found := c.GetStale("article_x"); found {
+		t.Error("stale content key should be cleared by FlushContent")
+	}
+	if _, found := c.GetStale("attachment_y"); !found {
+		t.Error("stale attachment key should survive FlushContent")
+	}
+}

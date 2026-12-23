@@ -194,6 +194,154 @@ func TestWebhookHandler_KeepsAttachments(t *testing.T) {
 	}
 }
 
+// TestWebhookHandler_TargetedInvalidation проверяет, что событие по одному
+// документу не сбрасывает весь контент: удаляются кэш и stale только этого
+// документа, производные списки/фиды и его OG-картинка, а кэш и stale других
+// статей и вложения переживают вебхук.
+func TestWebhookHandler_TargetedInvalidation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+	c.Set("article_doc1", "fresh-1")
+	c.SetStale("article_doc1", "stale-1")
+	c.Set("article_other", "fresh-other")
+	c.SetStale("article_other", "stale-other")
+	c.Set("og_doc1", []byte("og-1"))
+	c.Set("og_other", []byte("og-other"))
+	c.Set("all_docs_raw", []string{"doc1", "other"})
+	c.Set("articles_list", []string{"doc1", "other"})
+	c.Set("articles_structured", []string{"doc1", "other"})
+	c.Set("search_index", []string{"doc1", "other"})
+	c.SetStale("search_index", []string{"doc1", "other"})
+	c.Set("public_articles_processed", []string{"doc1", "other"})
+	c.Set("rss_feed", "<rss/>")
+	c.Set("rss_feed:host-a", "<rss/>")
+	c.Set("sitemap_feed", "<urlset/>")
+	c.Set("about_page", "about")
+	c.Set("uses_page", "uses")
+	c.Set("collections_map_raw", "collections")
+	c.Set("attachment_abc", "binary-data")
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-1","name":"documents.update","model":"document","action":"update","data":{"id":"doc1","title":"Doc","collectionId":"c1"},"timestamp":""}`
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+
+	for _, key := range []string{
+		"article_doc1", "og_doc1", "all_docs_raw", "articles_list",
+		"articles_structured", "search_index", "public_articles_processed",
+		"rss_feed", "rss_feed:host-a", "sitemap_feed",
+	} {
+		if _, found := c.Get(key); found {
+			t.Errorf("fresh key %q should be evicted", key)
+		}
+	}
+	for _, key := range []string{"article_doc1", "search_index"} {
+		if _, found := c.GetStale(key); found {
+			t.Errorf("stale key %q should be evicted", key)
+		}
+	}
+
+	// Кэш и stale других статей, их OG и вложения не должны страдать от
+	// изменения чужого документа.
+	for _, tc := range []struct {
+		key  string
+		want interface{}
+	}{
+		{"article_other", "fresh-other"},
+		{"og_other", []byte("og-other")},
+		{"collections_map_raw", "collections"},
+		{"attachment_abc", "binary-data"},
+	} {
+		if got, found := c.Get(tc.key); !found || stringify(got) != stringify(tc.want) {
+			t.Errorf("key %q = (%v, %v), want (%v, true)", tc.key, got, found, tc.want)
+		}
+	}
+	if got, found := c.GetStale("article_other"); !found || got != "stale-other" {
+		t.Errorf("stale article_other = (%v, %v), want (stale-other, true)", got, found)
+	}
+}
+
+func stringify(v interface{}) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []byte:
+		return string(x)
+	default:
+		return ""
+	}
+}
+
+func TestWebhookHandler_CollectionEventFlushesContent(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+	c.Set("article_doc1", "fresh-1")
+	c.SetStale("article_doc1", "stale-1")
+	c.Set("article_other", "fresh-other")
+	c.SetStale("article_other", "stale-other")
+	c.Set("attachment_abc", "binary-data")
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-2","name":"collections.update","model":"collection","action":"update","data":{"id":"c1","name":"Blog"},"timestamp":""}`
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if _, found := c.Get("article_other"); found {
+		t.Error("collection event should flush all article cache")
+	}
+	if _, found := c.GetStale("article_other"); found {
+		t.Error("collection event should flush all stale article cache")
+	}
+	if _, found := c.Get("attachment_abc"); !found {
+		t.Error("attachment cache should survive collection event")
+	}
+}
+
+func TestWebhookHandler_DocumentWithoutIDFallsBackToFlush(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+	c.Set("article_doc1", "fresh-1")
+	c.Set("article_other", "fresh-other")
+	c.SetStale("article_other", "stale-other")
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-3","name":"documents.update","model":"document","action":"update","data":{},"timestamp":""}`
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", w.Code)
+	}
+	if _, found := c.Get("article_other"); found {
+		t.Error("document event without id should flush all article cache")
+	}
+	if _, found := c.GetStale("article_other"); found {
+		t.Error("document event without id should flush all stale cache")
+	}
+}
+
 func TestHealthCheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
