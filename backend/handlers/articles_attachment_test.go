@@ -187,19 +187,33 @@ func TestProxyOutlineAttachment(t *testing.T) {
 		}
 	})
 
-	t.Run("upstream non-200 status is proxied", func(t *testing.T) {
-		for _, status := range []int{http.StatusNotFound, http.StatusUnauthorized} {
+	t.Run("upstream not found is proxied", func(t *testing.T) {
+		mock := newOutlineMock(t, map[string]http.HandlerFunc{
+			"/api/attachments.redirect": attachmentRoute("", "", http.StatusNotFound),
+		})
+		h := newHTTPTestHandler(t, mock)
+		w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=att1", nil)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404", w.Code)
+		}
+		if w.Body.Len() != 0 {
+			t.Errorf("body = %q, want empty", w.Body.String())
+		}
+	})
+
+	t.Run("upstream auth failures return 502", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
 			t.Run(fmt.Sprintf("status %d", status), func(t *testing.T) {
 				mock := newOutlineMock(t, map[string]http.HandlerFunc{
 					"/api/attachments.redirect": attachmentRoute("", "", status),
 				})
 				h := newHTTPTestHandler(t, mock)
 				w := doAttachmentRequest(t, h, "/api/attachments.redirect?id=att1", nil)
-				if w.Code != status {
-					t.Fatalf("status = %d, want %d", w.Code, status)
+				if w.Code != http.StatusBadGateway {
+					t.Fatalf("status = %d, want 502", w.Code)
 				}
-				if w.Body.Len() != 0 {
-					t.Errorf("body = %q, want empty", w.Body.String())
+				if !strings.Contains(w.Body.String(), "Failed to fetch attachment") {
+					t.Errorf("body = %s", w.Body.String())
 				}
 			})
 		}

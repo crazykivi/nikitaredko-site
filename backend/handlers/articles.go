@@ -1527,12 +1527,18 @@ func (h *ArticleHandler) loadAttachment(id string) (*AttachmentCache, error) {
 	}, nil
 }
 
-// writeAttachmentError маппит ошибку загрузки вложения в HTTP-код: статус
-// апстрима проксируется как есть, «too large» → 413, пустое тело/сбой → 502.
+// writeAttachmentError маппит ошибку загрузки вложения в HTTP-код: 401/403
+// апстрима означают проблему с серверным API-ключом и отдаются как 502,
+// остальные статусы апстрима проксируются как есть, «too large» → 413,
+// пустое тело/сбой → 502.
 func writeAttachmentError(c *gin.Context, err error) {
 	var upErr *attachmentUpstreamError
 	switch {
 	case errors.As(err, &upErr):
+		if upErr.status == http.StatusUnauthorized || upErr.status == http.StatusForbidden {
+			c.JSON(http.StatusBadGateway, gin.H{"error": "Failed to fetch attachment"})
+			return
+		}
 		c.Status(upErr.status)
 	case errors.Is(err, errAttachmentTooLarge):
 		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Attachment too large"})
