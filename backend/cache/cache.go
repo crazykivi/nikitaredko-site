@@ -17,10 +17,12 @@ import (
 const attachmentKeyPrefix = "attachment_"
 
 type Cache struct {
-	cache   *cache.Cache
-	ttl     time.Duration
-	staleMu sync.RWMutex
-	stale   map[string]interface{}
+	cache        *cache.Cache
+	ttl          time.Duration
+	staleMu      sync.RWMutex
+	stale        map[string]interface{}
+	OnInvalidate func(id string)
+	OnFlush      func()
 }
 
 func New() *Cache {
@@ -110,6 +112,9 @@ func (c *Cache) EvictPrefix(prefix string) int {
 // (списки, поиск, RSS/sitemap, about/uses — любой из них мог быть этим
 // документом). Кэш и stale остальных статей сохраняются.
 func (c *Cache) InvalidateDocument(id string) {
+	if c.OnInvalidate != nil {
+		c.OnInvalidate(id)
+	}
 	c.Evict("article_" + id)
 	c.Evict("og_" + id)
 	for _, key := range []string{
@@ -176,6 +181,9 @@ func (c *Cache) FlushContent() {
 	c.staleMu.Unlock()
 
 	log.Printf("[Cache] Content flushed (%d keys, %d stale, attachments kept)", removed, staleRemoved)
+	if c.OnFlush != nil {
+		c.OnFlush()
+	}
 }
 func (c *Cache) Keys() []string {
 	items := c.cache.Items()

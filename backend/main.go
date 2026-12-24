@@ -66,6 +66,8 @@ func main() {
 
 	cacheManager := cache.New()
 	articleHandler := handlers.NewArticleHandler(cacheManager)
+	cacheManager.OnInvalidate = articleHandler.ForgetArticleState
+	cacheManager.OnFlush = articleHandler.ForgetAllState
 	usesHandler := handlers.NewUsesHandler(articleHandler, cacheManager)
 	aboutHandler := handlers.NewAboutHandler(articleHandler, cacheManager)
 

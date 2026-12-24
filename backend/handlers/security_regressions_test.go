@@ -104,23 +104,26 @@ func TestGetRSS_HostCacheBounded(t *testing.T) {
 		"/api/documents.list":   docsRoute(),
 	})
 	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
 
 	const maxHosts = 8
 	for i := 0; i < maxHosts+1; i++ {
+		now = now.Add(time.Second)
 		w := doRSSRequestWithHost(t, h, fmt.Sprintf("host-%d.example.com", i), nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("host %d status = %d, want 200", i, w.Code)
 		}
 	}
 
-	for i := 0; i < maxHosts; i++ {
+	evictedKey := "rss_feed:host-0.example.com"
+	if _, ok := h.cache.Get(evictedKey); ok {
+		t.Errorf("oldest host feed %s must be evicted", evictedKey)
+	}
+	for i := 1; i <= maxHosts; i++ {
 		key := fmt.Sprintf("rss_feed:host-%d.example.com", i)
 		if _, ok := h.cache.Get(key); !ok {
 			t.Errorf("expected cached feed for %s", key)
 		}
-	}
-	overflowKey := fmt.Sprintf("rss_feed:host-%d.example.com", maxHosts)
-	if _, ok := h.cache.Get(overflowKey); ok {
-		t.Errorf("overflow host %s must not be cached (unbounded host variants)", overflowKey)
 	}
 }
