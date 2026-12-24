@@ -220,8 +220,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       компонент переиспользуется, DOM-инъекции не повторяются.
       _Сделано: `watch(article)` после `nextTick()` повторно вызывает `injectCopyButtons()` и `updateActiveHeading()`.
       Тест: `reinjects copy buttons after navigating to prev or next article`._
-- [ ] APK сломан: `useServerStatus` пингует относительный `/api/cache/health` (не `API_BASE`) → в WebView вечный баннер;
+- [x] APK сломан: `useServerStatus` пингует относительный `/api/cache/health` (не `API_BASE`) → в WebView вечный баннер;
       картинки статей с относительными `/api/attachments.redirect` не абсолютизируются через `VITE_API_URL`.
+      _Сделано: `resolveApiUrl` (`utils/apiUrl.ts`) — `VITE_API_URL` для `/api/*`; используется в `useServerStatus`
+      и в markdown-renderer (image-токены и raw HTML `src`). Тесты: `uses VITE_API_URL for health check in native builds`,
+      `resolves relative /api image sources through VITE_API_URL`, `... in raw HTML ...`._
 - [ ] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML
       вместо JS → dynamic import падает. Фикс: обработка `vite:preloadError` с reload. `dismissUpdate` оставляет на битой версии.
 - [ ] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA

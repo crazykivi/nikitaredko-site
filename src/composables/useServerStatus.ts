@@ -1,4 +1,5 @@
 import { ref, onMounted, onUnmounted } from 'vue'
+import { resolveApiUrl } from '../utils/apiUrl'
 
 const isServerReachable = ref(true)
 const lastCheck = ref<Date | null>(null)
@@ -19,7 +20,7 @@ async function ping() {
   const timeout = setTimeout(() => controller.abort(), PING_TIMEOUT)
 
   try {
-    const res = await fetch(HEALTH_URL, {
+    const res = await fetch(resolveApiUrl(HEALTH_URL), {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,

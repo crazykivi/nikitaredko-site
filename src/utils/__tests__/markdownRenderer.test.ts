@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { slugify, createMarkdownRenderer } from '../markdownRenderer'
 
 vi.mock('highlight.js', async (importOriginal) => {
@@ -120,5 +120,23 @@ describe('createMarkdownRenderer', () => {
         const md = createMarkdownRenderer()
         const html = md.render('<div class="raw">raw html</div>')
         expect(html).toContain('<div class="raw">raw html</div>')
+    })
+
+    afterEach(() => {
+        vi.unstubAllEnvs()
+    })
+
+    it('resolves relative /api image sources through VITE_API_URL', () => {
+        vi.stubEnv('VITE_API_URL', 'https://nikitaredko.ru')
+        const md = createMarkdownRenderer()
+        const html = md.render('![pic](/api/attachments.redirect?id=att1)')
+        expect(html).toContain('src="https://nikitaredko.ru/api/attachments.redirect?id=att1"')
+    })
+
+    it('resolves relative /api image sources in raw HTML through VITE_API_URL', () => {
+        vi.stubEnv('VITE_API_URL', 'https://nikitaredko.ru')
+        const md = createMarkdownRenderer()
+        const html = md.render('<img src="/api/attachments.redirect?id=att2" alt="x">')
+        expect(html).toContain('src="https://nikitaredko.ru/api/attachments.redirect?id=att2"')
     })
 })

@@ -97,6 +97,20 @@ describe('useServerStatus', () => {
     })
 
 
+    it('uses VITE_API_URL for health check in native builds', async () => {
+        vi.stubEnv('VITE_API_URL', 'https://nikitaredko.ru')
+        mockFetch.mockResolvedValue({ ok: true })
+        const { wrapper } = await mountHelper()
+
+        await vi.advanceTimersByTimeAsync(0)
+
+        expect(mockFetch).toHaveBeenCalledWith(
+            'https://nikitaredko.ru/api/cache/health',
+            expect.objectContaining({ method: 'GET' }),
+        )
+        wrapper.unmount()
+    })
+
     it('does not re-notify when fetch fails while already unreachable', async () => {
         mockFetch.mockRejectedValueOnce(new Error('down'))
         const { status, wrapper } = await mountHelper()

@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it'
 import markdownItContainer from 'markdown-it-container'
 import hljs from 'highlight.js'
+import { resolveApiUrl } from './apiUrl'
 
 const BLOCK_TYPES = ['warning', 'info', 'success', 'danger', 'tip', 'note']
 const STRUCTURAL_BLOCKS = new Set(['stats', 'timeline', 'stack'])
@@ -63,6 +64,30 @@ function overrideHeadings(md: MarkdownIt): void {
     }
 }
 
+function resolveImageSources(md: MarkdownIt): void {
+    const defaultImage =
+        md.renderer.rules.image ??
+        ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
+    md.renderer.rules.image = (tokens, idx, options, env, self) => {
+        const src = tokens[idx].attrGet('src')
+        if (src) tokens[idx].attrSet('src', resolveApiUrl(src))
+        return defaultImage(tokens, idx, options, env, self)
+    }
+
+    const resolveHtmlSrc = (html: string): string =>
+        html.replace(/(\bsrc=(["']))(\/api\/[^"']*)/gi, (_m, prefix, _q, url) => `${prefix}${resolveApiUrl(url)}`)
+
+    const defaultHtmlBlock =
+        md.renderer.rules.html_block ?? ((tokens, idx) => tokens[idx].content)
+    md.renderer.rules.html_block = (tokens, idx, options, env, self) =>
+        resolveHtmlSrc(defaultHtmlBlock(tokens, idx, options, env, self))
+
+    const defaultHtmlInline =
+        md.renderer.rules.html_inline ?? ((tokens, idx) => tokens[idx].content)
+    md.renderer.rules.html_inline = (tokens, idx, options, env, self) =>
+        resolveHtmlSrc(defaultHtmlInline(tokens, idx, options, env, self))
+}
+
 export function createMarkdownRenderer(): MarkdownIt {
     const md = new MarkdownIt({
         html: true,
@@ -73,5 +98,6 @@ export function createMarkdownRenderer(): MarkdownIt {
     })
     registerContainers(md)
     overrideHeadings(md)
+    resolveImageSources(md)
     return md
 }
