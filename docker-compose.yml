@@ -6,7 +6,7 @@ services:
       dockerfile: Dockerfile
     container_name: ${CONTAINER_NAME:-nikitaredko-site}
     ports:
-      - "${PORT:-8080}:${PORT:-8080}"
+      - "127.0.0.1:${PORT:-8080}:${PORT:-8080}" 
     environment:
       PORT: ${PORT:-8080}
     env_file:
