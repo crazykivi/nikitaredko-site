@@ -242,8 +242,12 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [x] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
       _Сделано: `animateInterval` сохраняется, сбрасывается при завершении и очищается в `onUnmounted`.
       Тест: `clears the inner glitch animation interval when unmounted mid-animation`._
-- [ ] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
+- [x] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
       canonical = `window.location.href` (тянет query/utm).
+      _Сделано: API статей отдаёт `updatedAt` (`Article.UpdatedAt` в бэкенде), `dateModified` берёт `updatedAt || createdAt`;
+      `publisher.logo` — `/icons/icon-192.png`; canonical и `og:url` — `origin + pathname` без query/hash.
+      Тесты: `uses updatedAt for dateModified when present`, `uses the site logo instead of the article og image for publisher`,
+      `strips query and hash from canonical and og:url`, `TestMapToArticlePreservesUpdatedAt`._
 - [ ] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый; CommandPalette ищет только по 20 последним
       (не через `/articles/search`); `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
       `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.

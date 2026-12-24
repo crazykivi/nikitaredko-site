@@ -13,6 +13,7 @@ export interface Article {
   excerpt: string
   content?: string
   createdAt: string
+  updatedAt?: string
   publishedAt: string
   readTime: number
   tags: string[]

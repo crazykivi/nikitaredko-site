@@ -149,4 +149,34 @@ describe('buildArticleSeo', () => {
         const json = JSON.parse((head.script as any[])[0].innerHTML)
         expect(json.keywords).toBe('')
     })
+
+    it('uses updatedAt for dateModified when present', () => {
+        const article = makeArticle({
+            createdAt: '2025-01-01T00:00:00Z',
+            updatedAt: '2025-06-01T00:00:00Z',
+        })
+        const head = buildArticleSeo(article)
+        const json = JSON.parse((head.script as any[])[0].innerHTML)
+        expect(json.dateModified).toBe('2025-06-01T00:00:00Z')
+    })
+
+    it('uses the site logo instead of the article og image for publisher', () => {
+        const head = buildArticleSeo(makeArticle({ id: 'art-1' }))
+        const json = JSON.parse((head.script as any[])[0].innerHTML)
+        expect(json.publisher.logo.url).toBe(`${window.location.origin}/icons/icon-192.png`)
+    })
+
+    it('strips query and hash from canonical and og:url', () => {
+        const original = window.location.pathname + window.location.search + window.location.hash
+        window.history.replaceState({}, '', '/articles/art-1?utm_source=test#section')
+        try {
+            const head = buildArticleSeo(makeArticle({ id: 'art-1' }))
+            const canonical = (head.link as any[])[0]
+            const ogUrl = (head.meta as any[]).find((m) => m.property === 'og:url')
+            expect(canonical.href).toBe(`${window.location.origin}/articles/art-1`)
+            expect(ogUrl.content).toBe(`${window.location.origin}/articles/art-1`)
+        } finally {
+            window.history.replaceState({}, '', original)
+        }
+    })
 })
