@@ -266,7 +266,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано: `ImageLightbox` при открытии фокусирует первый элемент, удерживает `Tab`/`Shift+Tab` внутри
       диалога и возвращает фокус на элемент-триггер после закрытия. Тесты: `moves focus into the dialog and traps
       Tab/Shift+Tab inside it`, `restores focus to the previously focused element when closed`._
-- [ ] Мелочи: `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
+- [x] Мелочи: `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
+      _Сделано: `ArticleCardTree.vue` удалён; `ArticleTreeItem` используется в сайдбаре для вложенных статей
+      (раскрытие/сворачивание по `expandedArticles`), поиск по-прежнему остаётся плоским списком с пометкой
+      «(заголовок)». Тест: `renders nested sidebar articles as an expandable tree`._
 
 ## PR 5 — SEO и документация
 
