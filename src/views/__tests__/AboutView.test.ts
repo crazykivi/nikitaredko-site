@@ -146,4 +146,32 @@ describe('AboutView', () => {
         expect(wrapper.text()).toContain('наведи на тег')
         wrapper.unmount()
     })
+
+    it('does not render javascript: stack urls as links', async () => {
+        ;(getAbout as any).mockResolvedValue({
+            ...fixture,
+            stack: [
+                {
+                    id: 'mixed',
+                    title: 'Mixed',
+                    description: '',
+                    items: [
+                        { name: 'Evil', description: 'bad', url: 'javascript:alert(1)' },
+                        { name: 'Good', description: 'ok', url: 'https://ok.example' },
+                    ],
+                },
+            ],
+        })
+        const wrapper = mount(AboutView, {
+            global: { stubs: { RouterLink: RouterLinkStub } },
+        })
+        await flushPromises()
+        await nextTick()
+
+        expect(wrapper.find('a[href^="javascript:"]').exists()).toBe(false)
+        expect(wrapper.find('a[href="https://ok.example"]').exists()).toBe(true)
+        const evil = wrapper.findAll('button').find((b) => b.text() === 'Evil')
+        expect(evil).toBeTruthy()
+        wrapper.unmount()
+    })
 })

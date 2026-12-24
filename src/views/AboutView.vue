@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useHead } from '@unhead/vue'
 import { getAbout, type AboutResponse, type StackItem } from '../services/api'
+import { safeExternalUrl } from '../utils/safeUrl'
 
 const data = ref<AboutResponse | null>(null)
 const loading = ref(true)
@@ -268,8 +269,8 @@ useHead({
             <div class="flex flex-wrap gap-2">
                 <template v-for="item in group.items" :key="item.name">
                 <a
-                    v-if="item.url"
-                    :href="item.url"
+                    v-if="safeExternalUrl(item.url)"
+                    :href="safeExternalUrl(item.url)"
                     target="_blank"
                     rel="noopener noreferrer"
                     @mouseenter="active = item"

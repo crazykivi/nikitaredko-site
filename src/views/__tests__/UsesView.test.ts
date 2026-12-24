@@ -108,4 +108,30 @@ describe('UsesView', () => {
         expect(wrapper.find('a[href="/"]').exists()).toBe(true)
         wrapper.unmount()
     })
+
+    it('does not render javascript: urls as links', async () => {
+        ;(getUses as any).mockResolvedValue({
+            categories: [
+                {
+                    id: 'mixed',
+                    title: 'Mixed',
+                    description: '',
+                    items: [
+                        { name: 'Evil', description: 'bad', url: 'javascript:alert(1)' },
+                        { name: 'Good', description: 'ok', url: 'https://ok.example' },
+                    ],
+                },
+            ],
+            lastUpdated: '',
+        })
+        const wrapper = mount(UsesView, {
+            global: { stubs: { RouterLink: RouterLinkStub } },
+        })
+        await flushPromises()
+        await nextTick()
+
+        expect(wrapper.find('a[href^="javascript:"]').exists()).toBe(false)
+        expect(wrapper.find('a[href="https://ok.example"]').exists()).toBe(true)
+        wrapper.unmount()
+    })
 })

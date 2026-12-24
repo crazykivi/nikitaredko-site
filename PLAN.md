@@ -230,8 +230,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано: `installPreloadErrorHandler()` в `main.ts` (preventDefault + reload); `dismissUpdate` вместо тихого
       скрытия тоста применяет обновление (reload). Тесты: `preloadError.test.ts`,
       `dismissUpdate resets needRefresh and reloads instead of staying on a broken bundle`._
-- [ ] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA
+- [x] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA
       (defense-in-depth, рассинхрон static/SPA).
+      _Сделано: `safeExternalUrl` (`utils/safeUrl.ts`) пропускает только `http(s)://`; About/Uses рендерят небезопасный URL
+      как обычный элемент без ссылки. Тесты: `does not render javascript: urls as links`,
+      `does not render javascript: stack urls as links`._
 - [ ] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов
       дублируется и расходится с `guessStageType`.
 - [ ] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.

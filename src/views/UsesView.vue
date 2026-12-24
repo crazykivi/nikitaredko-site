@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useHead } from '@unhead/vue'
 import { getUses, type UsesCategory } from '../services/api'
+import { safeExternalUrl } from '../utils/safeUrl'
 
 const categories = ref<UsesCategory[]>([])
 const lastUpdated = ref('')
@@ -104,12 +105,12 @@ useHead({
               <a
                 v-for="item in category.items"
                 :key="item.name"
-                :href="item.url || '#'"
-                :target="item.url ? '_blank' : undefined"
-                :rel="item.url ? 'noopener noreferrer' : undefined"
+                :href="safeExternalUrl(item.url) || '#'"
+                :target="safeExternalUrl(item.url) ? '_blank' : undefined"
+                :rel="safeExternalUrl(item.url) ? 'noopener noreferrer' : undefined"
                 :class="[
                   'group block p-4 rounded-xl border border-border bg-background transition-all duration-200',
-                  item.url
+                  safeExternalUrl(item.url)
                     ? 'hover:border-foreground/30 hover:bg-muted/5 cursor-pointer'
                     : 'cursor-default'
                 ]"
@@ -118,7 +119,7 @@ useHead({
                   <h3 class="font-medium text-foreground flex items-center gap-1.5">
                     {{ item.name }}
                     <svg
-                      v-if="item.url"
+                      v-if="safeExternalUrl(item.url)"
                       class="w-3.5 h-3.5 text-muted group-hover:text-foreground group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all"
                       fill="none"
                       stroke="currentColor"
