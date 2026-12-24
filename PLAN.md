@@ -255,8 +255,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано: `dedupeHeadingId` (`base`, `base-1`, `base-2`, ...) в renderer и `useArticleTOC`; TOC учитывает h1/h4-h6
       в счётчике, чтобы id совпадали с отрендеренными заголовками. Тесты: `deduplicates heading ids for repeated heading texts`,
       `deduplicates repeated heading ids in sync with the renderer`._
-- [ ] Мелочи: CommandPalette ищет только по 20 последним
-      (не через `/articles/search`); `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
+- [x] Мелочи: CommandPalette ищет только по 20 последним (не через `/articles/search`).
+      _Сделано: при непустом query команда ищет через `searchArticles` с debounce 200мс и отменой прошлого запроса;
+      пустой query показывает recent feed. Тесты: `searches all articles through the search endpoint for non-empty queries`,
+      `finds articles beyond the latest feed via search endpoint`._
+- [ ] Мелочи: `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
       `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
 
 ## PR 5 — SEO и документация

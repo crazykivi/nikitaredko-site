@@ -1,6 +1,6 @@
-import { computed, ref, type ComputedRef } from "vue";
+import { computed, ref, watch, type ComputedRef } from "vue";
 import { useRouter } from "vue-router";
-import { getArticlesFeed, type Article } from "../services/api";
+import { getArticlesFeed, searchArticles, type Article } from "../services/api";
 import { useBlockBreak } from "./useBlockBreak";
 import { playMcSound } from "../utils/mcSounds";
 import { unlockAudio } from "../utils/digSound";
@@ -8,16 +8,20 @@ import type { Command, CommandGroup } from "../types/commandPalette";
 
 const SECRET_WORDS = ["minecraft", "майнкрат"];
 const ARTICLES_LIMIT = 20;
+const SEARCH_DEBOUNCE_MS = 200;
 
 export function useCommandPaletteCommands(query: ComputedRef<string>) {
     const router = useRouter();
     const { unlocked, toggle } = useBlockBreak();
 
     const recentArticles = ref<Article[]>([]);
+    const searchResults = ref<Article[]>([]);
     const articlesLoaded = ref(false);
     const articlesLoading = ref(false);
 
     let abortController: AbortController | null = null;
+    let searchAbortController: AbortController | null = null;
+    let searchTimeout: ReturnType<typeof setTimeout> | null = null;
 
     const staticCommands = computed<Command[]>(() => [
         {
@@ -100,7 +104,8 @@ export function useCommandPaletteCommands(query: ComputedRef<string>) {
     }));
 
     const allCommands = computed<Command[]>(() => {
-        const articleCommands: Command[] = recentArticles.value.map((article: Article) => ({
+        const articles = query.value.trim() ? searchResults.value : recentArticles.value;
+        const articleCommands: Command[] = articles.map((article: Article) => ({
             id: `article-${article.id}`,
             label: article.title,
             description: article.collectionName,
@@ -147,6 +152,41 @@ export function useCommandPaletteCommands(query: ComputedRef<string>) {
         }));
     });
 
+    watch(query, (raw) => {
+        if (searchTimeout) {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+        }
+        searchAbortController?.abort();
+        searchAbortController = null;
+
+        const q = raw.trim();
+        if (!q) {
+            searchResults.value = [];
+            return;
+        }
+
+        searchTimeout = setTimeout(async () => {
+            searchTimeout = null;
+            const controller = new AbortController();
+            searchAbortController = controller;
+
+            try {
+                const results = await searchArticles(q, controller.signal);
+                if (searchAbortController === controller) {
+                    searchResults.value = Array.isArray(results) ? results : [];
+                }
+            } catch (e) {
+                if (e instanceof Error && e.name === "AbortError") return;
+                console.error("[CommandPalette] Failed to search articles:", e);
+            } finally {
+                if (searchAbortController === controller) {
+                    searchAbortController = null;
+                }
+            }
+        }, SEARCH_DEBOUNCE_MS);
+    });
+
     const loadArticles = async () => {
         if (articlesLoaded.value || articlesLoading.value) return;
 
@@ -174,7 +214,13 @@ export function useCommandPaletteCommands(query: ComputedRef<string>) {
     };
 
     const abort = () => {
+        if (searchTimeout) {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+        }
         abortController?.abort();
+        searchAbortController?.abort();
+        searchAbortController = null;
     };
 
     const quickNavigate = (index: number) => {

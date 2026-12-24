@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { ref, computed, type Ref } from 'vue'
 import { useCommandPaletteCommands } from '../useCommandPaletteCommands'
 import { getArticlesFeed } from '../../services/api'
+import { searchArticles } from '../../services/api'
 import { playMcSound } from '../../utils/mcSounds'
 import { unlockAudio } from '../../utils/digSound'
 
@@ -15,6 +16,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('../../services/api', () => ({
     getArticlesFeed: vi.fn(),
+    searchArticles: vi.fn(),
 }))
 
 vi.mock('../useBlockBreak', () => ({
@@ -306,5 +308,23 @@ describe('useCommandPaletteCommands', () => {
         filtered.value.find((c) => c.id === 'action-theme')!.action()
         expect(listener).toHaveBeenCalled()
         window.removeEventListener('toggle-app-theme', listener)
+    })
+
+    it('searches all articles through the search endpoint for non-empty queries', async () => {
+        vi.useFakeTimers()
+        try {
+            ;(searchArticles as any).mockResolvedValue([makeArticle('deep', 'Deep Article')])
+            const queryValue = ref('')
+            const query = computed(() => queryValue.value)
+            const { filtered } = useCommandPaletteCommands(query)
+
+            queryValue.value = 'deep'
+            await vi.advanceTimersByTimeAsync(250)
+
+            expect(searchArticles).toHaveBeenCalledWith('deep', expect.any(AbortSignal))
+            expect(filtered.value.some((c) => c.id === 'article-deep')).toBe(true)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })

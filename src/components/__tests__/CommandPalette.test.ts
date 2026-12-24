@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     toggle: vi.fn(),
     unlocked: null as any,
     getArticlesFeed: vi.fn(),
+    searchArticles: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({
@@ -16,6 +17,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('../../services/api', () => ({
     getArticlesFeed: (...args: any[]) => mocks.getArticlesFeed(...args),
+    searchArticles: (...args: any[]) => mocks.searchArticles(...args),
     getArticle: vi.fn(),
     getArticlesStructured: vi.fn(),
 }))
@@ -80,6 +82,7 @@ describe('CommandPalette', () => {
             page: 1,
             limit: 20,
         })
+        mocks.searchArticles.mockResolvedValue([])
         vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
             cb(0)
             return 1
@@ -265,5 +268,20 @@ describe('CommandPalette', () => {
         await flushPromises()
         await nextTick()
         expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    })
+
+    it('finds articles beyond the latest feed via search endpoint', async () => {
+        mocks.searchArticles.mockResolvedValue([makeArticle('deep', 'Deep Article')])
+        wrapper = mount(CommandPalette, { attachTo: document.body })
+        await openPalette()
+
+        vi.useFakeTimers()
+        await wrapper.find('input').setValue('deep')
+        await vi.advanceTimersByTimeAsync(250)
+        await flushPromises()
+        await nextTick()
+
+        expect(mocks.searchArticles).toHaveBeenCalledWith('deep', expect.any(AbortSignal))
+        expect(wrapper.find('[data-cmd-id="article-deep"]').exists()).toBe(true)
     })
 })
