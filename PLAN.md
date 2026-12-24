@@ -214,8 +214,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       поэтому возврат из статьи (в т.ч. после infinite scroll) не перезагружает список. Тесты:
       `saves return url to the articles list when leaving articles route`,
       `does not reset or refetch when deactivated for an article route`._
-- [ ] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
+- [x] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
       первая карточка становится «11», номера сдвигаются.
+      _Сделано: `pageOffset` фиксируется при не-append загрузке; номер карточки `pageOffset + index + 1` и выводится
+      в `ArticleCard` (`number > 0`). Тесты: `renders the passed card number`,
+      `keeps card numbers stable after loading more on mobile`._
 - [x] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;
       компонент переиспользуется, DOM-инъекции не повторяются.
       _Сделано: `watch(article)` после `nextTick()` повторно вызывает `injectCopyButtons()` и `updateActiveHeading()`.

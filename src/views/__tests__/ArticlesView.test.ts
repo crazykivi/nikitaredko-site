@@ -294,4 +294,25 @@ describe('ArticlesView', () => {
         expect(wrapper.findAllComponents({ name: 'ArticleCard' }).length).toBe(2)
         wrapper.unmount()
     })
+
+    it('keeps card numbers stable after loading more on mobile', async () => {
+        setWidth(500)
+        ;(getArticlesFeed as any)
+            .mockResolvedValueOnce(makeFeed(10, 25, 1))
+            .mockResolvedValueOnce(makeFeed(10, 25, 2))
+        const wrapper = mountView()
+        await flushPromises()
+
+        const observer = observers[observers.length - 1]
+        observer.callback([{ isIntersecting: true }], observer as any)
+        await flushPromises()
+
+        const cards = wrapper.findAllComponents({ name: 'ArticleCard' })
+        expect(cards.length).toBe(20)
+        expect(cards[0].props('number')).toBe(1)
+        expect(cards[9].props('number')).toBe(10)
+        expect(cards[10].props('number')).toBe(11)
+        expect(cards[19].props('number')).toBe(20)
+        wrapper.unmount()
+    })
 })

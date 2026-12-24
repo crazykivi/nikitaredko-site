@@ -22,6 +22,7 @@ const visibleTags = computed(() => tags.value.slice(0, MAX_TAGS))
 <template>
   <article class="group relative grid gap-4 py-7 first:pt-0 md:grid-cols-[88px_1fr] md:gap-8">
     <div class="flex items-baseline gap-3 font-mono md:flex-col md:items-start md:gap-1.5 md:pt-1">
+      <span v-if="number > 0" class="article-number text-[11px] text-muted/60">{{ number }}</span>
       <time class="text-[11px] text-muted" :datetime="article.createdAt">
         {{ formatDateNumeric(article.createdAt) }}
       </time>

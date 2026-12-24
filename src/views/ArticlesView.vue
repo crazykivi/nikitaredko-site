@@ -16,6 +16,7 @@ const parsePageQuery = (raw: unknown): number => {
 }
 const articles = ref<Article[]>([])
 const total = ref(0)
+const pageOffset = ref(0)
 const currentPage = ref(parsePageQuery(route.query.page))
 const limit = 10
 const loading = ref(false)
@@ -80,6 +81,7 @@ const fetchArticles = async (page: number, append: boolean = false) => {
     if (append) {
       articles.value = [...articles.value, ...res.articles]
     } else {
+      pageOffset.value = (targetPage - 1) * limit
       articles.value = res.articles
     }
   } catch (e) {
@@ -202,7 +204,7 @@ onActivated(() => {
     <div v-else>
       <div class="divide-y divide-border">
         <ArticleCard v-for="(article, index) in articles" :key="article.id" :article="article"
-          :accent="accentOf(article.collectionId)" :number="(currentPage - 1) * limit + index + 1" />
+          :accent="accentOf(article.collectionId)" :number="pageOffset + index + 1" />
       </div>
 
       <div v-if="isMobile && hasMore" ref="sentinel" class="mt-8 h-16 flex items-center justify-center">
