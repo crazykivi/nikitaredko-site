@@ -137,4 +137,12 @@ describe('createMarkdownRenderer', () => {
         expect(html).toContain('src="https://nikitaredko.ru/api/attachments.redirect?id=att2"')
         vi.unstubAllEnvs()
     })
+
+    it('deduplicates heading ids for repeated heading texts', () => {
+        const md = createMarkdownRenderer()
+        const html = md.render('## Повтор\n## Повтор\n### Повтор')
+        expect(html).toContain('<h2 id="повтор">')
+        expect(html).toContain('<h2 id="повтор-1">')
+        expect(html).toContain('<h3 id="повтор-2">')
+    })
 })

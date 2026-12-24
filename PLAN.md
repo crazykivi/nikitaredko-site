@@ -251,7 +251,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       `publisher.logo` — `/icons/icon-192.png`; canonical и `og:url` — `origin + pathname` без query/hash.
       Тесты: `uses updatedAt for dateModified when present`, `uses the site logo instead of the article og image for publisher`,
       `strips query and hash from canonical and og:url`, `TestMapToArticlePreservesUpdatedAt`._
-- [ ] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый; CommandPalette ищет только по 20 последним
+- [x] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый.
+      _Сделано: `dedupeHeadingId` (`base`, `base-1`, `base-2`, ...) в renderer и `useArticleTOC`; TOC учитывает h1/h4-h6
+      в счётчике, чтобы id совпадали с отрендеренными заголовками. Тесты: `deduplicates heading ids for repeated heading texts`,
+      `deduplicates repeated heading ids in sync with the renderer`._
+- [ ] Мелочи: CommandPalette ищет только по 20 последним
       (не через `/articles/search`); `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
       `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
 

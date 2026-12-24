@@ -14,6 +14,12 @@ export const slugify = (text: string): string =>
         .replace(/-+/g, '-')
         .replace(/^-|-$/g, '')
 
+export function dedupeHeadingId(base: string, seen: Map<string, number>): string {
+    const count = seen.get(base) ?? 0
+    seen.set(base, count + 1)
+    return count === 0 ? base : `${base}-${count}`
+}
+
 function renderHighlight(str: string, lang: string): string {
     const language = lang && hljs.getLanguage(lang) ? lang : 'plaintext'
     let highlighted: string
@@ -58,7 +64,12 @@ function overrideHeadings(md: MarkdownIt): void {
     md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
         const nextToken = tokens[idx + 1]
         if (nextToken?.type === 'inline') {
-            tokens[idx].attrSet('id', slugify(nextToken.content))
+            const state = env as { headingSlugs?: Map<string, number> }
+            if (!state.headingSlugs) state.headingSlugs = new Map<string, number>()
+            tokens[idx].attrSet(
+                'id',
+                dedupeHeadingId(slugify(nextToken.content), state.headingSlugs),
+            )
         }
         return defaultHeadingOpen(tokens, idx, options, env, self)
     }
