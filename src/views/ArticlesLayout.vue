@@ -5,6 +5,7 @@ import { getArticlesStructured, searchArticles, cleanCollectionName } from '../s
 import type { CollectionWithArticles, Article } from '../services/api'
 import { useTheme } from '../composables/useTheme'
 import { playMcSound } from '../utils/mcSounds'
+import ArticleTreeItem from '../components/ArticleTreeItem.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,6 +22,14 @@ const searchQuery = ref('')
 const searchAbortController = ref<AbortController | null>(null)
 
 const isSearchActive = computed(() => searchQuery.value.trim().length > 0)
+
+const expandedArticles = ref<Set<string>>(new Set())
+const toggleArticle = (id: string) => {
+  const next = new Set(expandedArticles.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedArticles.value = next
+}
 
 const filteredCollections = computed(() => {
   if (isSearchActive.value) {
@@ -326,16 +335,24 @@ onUnmounted(() => {
                   </button>
                 </div>
                 <div v-if="isCollectionExpanded(coll.id)" class="ml-6 mt-1 space-y-0.5 border-l border-border pl-2">
-                  <router-link v-for="article in getSidebarArticles(coll)" :key="article.id"
-                    :to="`/articles/${article.id}`" class="block px-2 py-1 text-xs transition-colors truncate rounded"
-                    :class="isSearchActive ? 'text-foreground hover:bg-muted/50' : 'text-muted hover:text-foreground'"
-                    :title="article.title">
-                    {{ article.title }}
-                    <span v-if="isSearchActive && article.tags.includes('title-match')"
-                      class="text-[9px] ml-1 text-muted">
-                      (заголовок)
-                    </span>
-                  </router-link>
+                  <template v-if="isSearchActive">
+                    <router-link v-for="article in getSidebarArticles(coll)" :key="article.id"
+                      :to="`/articles/${article.id}`" class="block px-2 py-1 text-xs transition-colors truncate rounded"
+                      :class="'text-foreground hover:bg-muted/50'"
+                      :title="article.title">
+                      {{ article.title }}
+                      <span v-if="article.tags.includes('title-match')"
+                        class="text-[9px] ml-1 text-muted">
+                        (заголовок)
+                      </span>
+                    </router-link>
+                  </template>
+                  <template v-else>
+                    <ArticleTreeItem v-for="article in getSidebarArticles(coll)" :key="article.id"
+                      :article="article"
+                      :expanded-articles="expandedArticles"
+                      @toggle="toggleArticle" />
+                  </template>
                   <p v-if="coll.articles.length === 0" class="text-xs text-muted/50 px-2 py-1 italic">
                     {{ isSearchActive ? 'Ничего не найдено' : 'Пока пусто' }}
                   </p>
