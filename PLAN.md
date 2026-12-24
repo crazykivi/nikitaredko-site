@@ -239,7 +239,9 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       дублируется и расходится с `guessStageType`.
       _Сделано: добавлены `community`/`other`; fallback-эвристика приведена к упорядоченным правилам `typeRules` бэкенда.
       Тест: `renders community and other career types and matches backend type guessing`._
-- [ ] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
+- [x] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
+      _Сделано: `animateInterval` сохраняется, сбрасывается при завершении и очищается в `onUnmounted`.
+      Тест: `clears the inner glitch animation interval when unmounted mid-animation`._
 - [ ] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
       canonical = `window.location.href` (тянет query/utm).
 - [ ] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый; CommandPalette ищет только по 20 последним
