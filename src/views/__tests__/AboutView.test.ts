@@ -146,4 +146,79 @@ describe('AboutView', () => {
         expect(wrapper.text()).toContain('наведи на тег')
         wrapper.unmount()
     })
+
+    it('does not render javascript: stack urls as links', async () => {
+        ;(getAbout as any).mockResolvedValue({
+            ...fixture,
+            stack: [
+                {
+                    id: 'mixed',
+                    title: 'Mixed',
+                    description: '',
+                    items: [
+                        { name: 'Evil', description: 'bad', url: 'javascript:alert(1)' },
+                        { name: 'Good', description: 'ok', url: 'https://ok.example' },
+                    ],
+                },
+            ],
+        })
+        const wrapper = mount(AboutView, {
+            global: { stubs: { RouterLink: RouterLinkStub } },
+        })
+        await flushPromises()
+        await nextTick()
+
+        expect(wrapper.find('a[href^="javascript:"]').exists()).toBe(false)
+        expect(wrapper.find('a[href="https://ok.example"]').exists()).toBe(true)
+        const evil = wrapper.findAll('button').find((b) => b.text() === 'Evil')
+        expect(evil).toBeTruthy()
+        wrapper.unmount()
+    })
+
+    it('renders community and other career types and matches backend type guessing', async () => {
+        ;(getAbout as any).mockResolvedValue({
+            ...fixture,
+            career: [
+                {
+                    period: '2024',
+                    role: 'Speaker',
+                    company: 'Meetup',
+                    description: '',
+                    highlights: [],
+                    current: false,
+                    type: 'community',
+                },
+                {
+                    period: '2023',
+                    role: 'Something',
+                    company: 'Else',
+                    description: '',
+                    highlights: [],
+                    current: false,
+                    type: 'other',
+                },
+                {
+                    period: '2022',
+                    role: 'Open Source Contributor',
+                    company: 'GitHub',
+                    description: '',
+                    highlights: [],
+                    current: false,
+                    type: '',
+                },
+            ],
+        })
+        const wrapper = mount(AboutView, {
+            global: { stubs: { RouterLink: RouterLinkStub } },
+        })
+        await flushPromises()
+        await nextTick()
+
+        const text = wrapper.text()
+        expect(text).toContain('Сообщество')
+        expect(text).toContain('Другое')
+        expect(text).toContain('Open Source')
+        expect(text).not.toContain('Работа')
+        wrapper.unmount()
+    })
 })

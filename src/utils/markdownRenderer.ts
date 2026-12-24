@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it'
 import markdownItContainer from 'markdown-it-container'
 import hljs from 'highlight.js'
+import { resolveApiUrl } from './apiUrl'
 
 const BLOCK_TYPES = ['warning', 'info', 'success', 'danger', 'tip', 'note']
 const STRUCTURAL_BLOCKS = new Set(['stats', 'timeline', 'stack'])
@@ -12,6 +13,12 @@ export const slugify = (text: string): string =>
         .replace(/\s+/g, '-')
         .replace(/-+/g, '-')
         .replace(/^-|-$/g, '')
+
+export function dedupeHeadingId(base: string, seen: Map<string, number>): string {
+    const count = seen.get(base) ?? 0
+    seen.set(base, count + 1)
+    return count === 0 ? base : `${base}-${count}`
+}
 
 function renderHighlight(str: string, lang: string): string {
     const language = lang && hljs.getLanguage(lang) ? lang : 'plaintext'
@@ -57,10 +64,45 @@ function overrideHeadings(md: MarkdownIt): void {
     md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
         const nextToken = tokens[idx + 1]
         if (nextToken?.type === 'inline') {
-            tokens[idx].attrSet('id', slugify(nextToken.content))
+            const state = env as { headingSlugs?: Map<string, number> }
+            if (!state.headingSlugs) state.headingSlugs = new Map<string, number>()
+            tokens[idx].attrSet(
+                'id',
+                dedupeHeadingId(slugify(nextToken.content), state.headingSlugs),
+            )
         }
         return defaultHeadingOpen(tokens, idx, options, env, self)
     }
+}
+
+function resolveImageSources(md: MarkdownIt): void {
+    const defaultImage =
+        md.renderer.rules.image ??
+        ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
+    md.renderer.rules.image = (tokens, idx, options, env, self) => {
+        const src = tokens[idx].attrGet('src')
+        if (src) tokens[idx].attrSet('src', resolveApiUrl(src))
+        tokens[idx].attrSet('loading', 'lazy')
+        return defaultImage(tokens, idx, options, env, self)
+    }
+
+    const addLazyLoading = (html: string): string =>
+        html.replace(/<img\b(?![^>]*\bloading=)([^>]*)>/gi, '<img loading="lazy"$1>')
+
+    const resolveHtmlSrc = (html: string): string =>
+        addLazyLoading(
+            html.replace(/(\bsrc=(["']))(\/api\/[^"']*)/gi, (_m, prefix, _q, url) => `${prefix}${resolveApiUrl(url)}`),
+        )
+
+    const defaultHtmlBlock =
+        md.renderer.rules.html_block ?? ((tokens, idx) => tokens[idx].content)
+    md.renderer.rules.html_block = (tokens, idx, options, env, self) =>
+        resolveHtmlSrc(defaultHtmlBlock(tokens, idx, options, env, self))
+
+    const defaultHtmlInline =
+        md.renderer.rules.html_inline ?? ((tokens, idx) => tokens[idx].content)
+    md.renderer.rules.html_inline = (tokens, idx, options, env, self) =>
+        resolveHtmlSrc(defaultHtmlInline(tokens, idx, options, env, self))
 }
 
 export function createMarkdownRenderer(): MarkdownIt {
@@ -73,5 +115,6 @@ export function createMarkdownRenderer(): MarkdownIt {
     })
     registerContainers(md)
     overrideHeadings(md)
+    resolveImageSources(md)
     return md
 }

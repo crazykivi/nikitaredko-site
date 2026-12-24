@@ -252,6 +252,23 @@ describe('ArticleView', () => {
         wrapper.unmount()
     })
 
+    it('reinjects copy buttons after navigating to prev or next article', async () => {
+        const wrapper = mountView()
+        await settle()
+        expect(wrapper.find('.article-content .copy-code-btn').exists()).toBe(true)
+
+        ;(getArticle as any).mockResolvedValue({
+            ...a1,
+            content: '# Next\n\n```js\nconst next = 2\n```',
+        })
+        mocks.route.params.id = 'a1'
+        await settle()
+
+        expect(wrapper.find('h1').text()).toBe('Article a1')
+        expect(wrapper.findAll('.article-content .code-header .copy-code-btn').length).toBe(1)
+        wrapper.unmount()
+    })
+
     it('reloads when route param id changes', async () => {
         const wrapper = mountView()
         await settle()

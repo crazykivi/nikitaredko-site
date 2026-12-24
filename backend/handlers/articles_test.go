@@ -599,3 +599,22 @@ func TestIsCollectionAllowed(t *testing.T) {
 		})
 	}
 }
+
+func TestMapToArticlePreservesUpdatedAt(t *testing.T) {
+	h := &ArticleHandler{}
+	doc := OutlineDocument{
+		ID:        "a1",
+		Title:     "Title",
+		Text:      "Body",
+		CreatedAt: "2025-01-01T00:00:00Z",
+		UpdatedAt: "2025-02-02T00:00:00Z",
+	}
+
+	got := h.mapToArticle(doc, "Blog", 0)
+	if got.UpdatedAt != doc.UpdatedAt {
+		t.Errorf("UpdatedAt = %q, want %q", got.UpdatedAt, doc.UpdatedAt)
+	}
+	if got.CreatedAt != doc.CreatedAt {
+		t.Errorf("CreatedAt = %q, want %q", got.CreatedAt, doc.CreatedAt)
+	}
+}

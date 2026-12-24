@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { slugify } from '../utils/markdownRenderer'
+import { dedupeHeadingId, slugify } from '../utils/markdownRenderer'
 
 export interface TOCItem {
     id: string
@@ -17,6 +17,7 @@ export function useArticleTOC(content: Ref<string | undefined>) {
 
 function extractHeadings(markdown: string): TOCItem[] {
     const headings: TOCItem[] = []
+    const seen = new Map<string, number>()
     let inCodeBlock = false
 
     for (const line of markdown.split('\n')) {
@@ -27,13 +28,14 @@ function extractHeadings(markdown: string): TOCItem[] {
         }
         if (inCodeBlock) continue
 
-        const match = trimmed.match(/^(#{2,3})\s+(.+)$/)
+        const match = trimmed.match(/^(#{1,6})\s+(.+)$/)
         if (match) {
-            headings.push({
-                id: slugify(match[2].trim()),
-                text: match[2].trim(),
-                level: match[1].length,
-            })
+            const text = match[2].trim()
+            const level = match[1].length
+            const id = dedupeHeadingId(slugify(text), seen)
+            if (level >= 2 && level <= 3) {
+                headings.push({ id, text, level })
+            }
         }
     }
     return headings

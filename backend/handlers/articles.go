@@ -238,6 +238,7 @@ type Article struct {
 	Excerpt        string    `json:"excerpt"`
 	Content        string    `json:"content,omitempty"`
 	CreatedAt      string    `json:"createdAt"`
+	UpdatedAt      string    `json:"updatedAt,omitempty"`
 	PublishedAt    string    `json:"publishedAt"`
 	ReadTime       int       `json:"readTime"`
 	Tags           []string  `json:"tags"`
@@ -415,6 +416,7 @@ func (h *ArticleHandler) mapToArticle(doc OutlineDocument, collectionName string
 		Excerpt:        excerpt,
 		Content:        content,
 		CreatedAt:      doc.CreatedAt,
+		UpdatedAt:      doc.UpdatedAt,
 		PublishedAt:    publishedAt,
 		ReadTime:       readTime,
 		Tags:           doc.Tags,

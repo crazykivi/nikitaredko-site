@@ -12,8 +12,10 @@ function toPlainText(input: string): string {
 
 export function buildArticleSeo(article: Article | null): ReactiveHead {
     const origin = typeof window !== 'undefined' ? window.location.origin : ''
-    const currentUrl = typeof window !== 'undefined' ? window.location.href : ''
+    const currentUrl =
+        typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : ''
     const ogImage = `${origin}/api/og/${article?.id ?? ''}`
+    const logoUrl = `${origin}/icons/icon-192.png`
 
     if (!article) {
         return { title: SITE_NAME, script: [] }
@@ -30,12 +32,12 @@ export function buildArticleSeo(article: Article | null): ReactiveHead {
         headline: article.title,
         description,
         datePublished: article.publishedAt || article.createdAt,
-        dateModified: article.createdAt,
+        dateModified: article.updatedAt || article.createdAt,
         author: { '@type': 'Person', name: SITE_NAME, url: origin },
         publisher: {
             '@type': 'Organization',
             name: SITE_NAME,
-            logo: { '@type': 'ImageObject', url: ogImage },
+            logo: { '@type': 'ImageObject', url: logoUrl },
         },
         mainEntityOfPage: { '@type': 'WebPage', '@id': currentUrl },
         image: ogImage,

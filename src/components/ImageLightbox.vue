@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import type { LightboxImage } from '../composables/useImageLightbox'
 
 const props = defineProps<{
@@ -16,9 +16,70 @@ const emit = defineEmits<{
 
 const status = ref<'loading' | 'loaded' | 'error'>('loading')
 const imgEl = ref<HTMLImageElement | null>(null)
+const overlayRef = ref<HTMLElement | null>(null)
+let previouslyFocused: HTMLElement | null = null
 
 const current = computed(() => props.images[props.index] ?? null)
 const hasMultiple = computed(() => props.images.length > 1)
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function getFocusable(): HTMLElement[] {
+  const overlay = overlayRef.value
+  if (!overlay) return []
+  return Array.from(overlay.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+}
+
+function onTabKeydown(e: KeyboardEvent): void {
+  if (!props.open || e.key !== 'Tab') return
+  const items = getFocusable()
+  if (!items.length) {
+    e.preventDefault()
+    return
+  }
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  const inside = overlayRef.value?.contains(active) ?? false
+
+  if (e.shiftKey) {
+    if (!inside || active === first) {
+      e.preventDefault()
+      last.focus()
+    }
+  } else if (!inside || active === last) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+
+watch(
+  () => props.open,
+  async (open, wasOpen) => {
+    if (open) {
+      previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      await nextTick()
+      getFocusable()[0]?.focus()
+    } else if (wasOpen) {
+      previouslyFocused?.focus?.()
+      previouslyFocused = null
+    }
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  document.addEventListener('keydown', onTabKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onTabKeydown)
+  if (previouslyFocused) {
+    previouslyFocused.focus?.()
+    previouslyFocused = null
+  }
+})
 
 // При переключении картинки сбрасываем состояние загрузки.
 // Если картинка уже в кэше — помечаем её как загруженную, иначе ждём событие load.
@@ -78,6 +139,7 @@ function onTouchEnd(e: TouchEvent): void {
     <Transition name="lightbox">
       <div
         v-if="open && current"
+        ref="overlayRef"
         class="lightbox-overlay"
         role="dialog"
         aria-modal="true"

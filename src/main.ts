@@ -5,6 +5,9 @@ import './styles/minecraft.css'
 import './styles/markdown.css'
 import App from './App.vue'
 import router from './router'
+import { installPreloadErrorHandler } from './utils/preloadError'
+
+installPreloadErrorHandler()
 
 const app = createApp(App)
 const head = createHead()

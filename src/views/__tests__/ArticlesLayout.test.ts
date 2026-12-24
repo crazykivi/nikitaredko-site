@@ -362,4 +362,48 @@ describe('ArticlesLayout', () => {
         expect(wrapper.find('input[placeholder="Поиск по статьям..."]').exists()).toBe(true)
         wrapper.unmount()
     })
+
+    it('renders nested sidebar articles as an expandable tree', async () => {
+        const child: Article = {
+            ...makeArticle('child'),
+            title: 'Article child',
+            collectionId: 'go',
+            collectionName: 'collection Go',
+            level: 1,
+        }
+        const root: Article = {
+            ...makeArticle('root'),
+            title: 'Article root',
+            collectionId: 'go',
+            collectionName: 'collection Go',
+            children: [child],
+        }
+        const nested: CollectionWithArticles[] = [
+            {
+                id: 'go',
+                name: 'collection Go',
+                color: null,
+                icon: null,
+                articles: [root],
+                articleCount: 2,
+            },
+        ]
+        ;(getArticlesStructured as any).mockResolvedValue(nested)
+        const wrapper = mountLayout()
+        await flushPromises()
+
+        await wrapper.find('button[aria-label="Развернуть"]').trigger('click')
+        await nextTick()
+        expect(wrapper.text()).toContain('Article root')
+        expect(wrapper.text()).not.toContain('Article child')
+
+        const treeItem = wrapper.findComponent({ name: 'ArticleTreeItem' })
+        expect(treeItem.exists()).toBe(true)
+        const articleToggle = treeItem.find('button')
+        expect(articleToggle.exists()).toBe(true)
+        await articleToggle!.trigger('click')
+        await nextTick()
+        expect(wrapper.text()).toContain('Article child')
+        wrapper.unmount()
+    })
 })

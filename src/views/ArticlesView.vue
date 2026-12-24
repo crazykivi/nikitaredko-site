@@ -16,6 +16,7 @@ const parsePageQuery = (raw: unknown): number => {
 }
 const articles = ref<Article[]>([])
 const total = ref(0)
+const pageOffset = ref(0)
 const currentPage = ref(parsePageQuery(route.query.page))
 const limit = 10
 const loading = ref(false)
@@ -80,6 +81,7 @@ const fetchArticles = async (page: number, append: boolean = false) => {
     if (append) {
       articles.value = [...articles.value, ...res.articles]
     } else {
+      pageOffset.value = (targetPage - 1) * limit
       articles.value = res.articles
     }
   } catch (e) {
@@ -132,14 +134,30 @@ const getWord = (count: number) => {
 const collectionName = computed(() => {
   return route.query.collection ? 'Статьи в категории' : 'Все статьи'
 })
-watch(() => route.query.collection, () => {
+let appliedPageQuery = parsePageQuery(route.query.page)
+let appliedCollection =
+  typeof route.query.collection === 'string' && route.query.collection
+    ? route.query.collection
+    : undefined
+const isArticleRoute = () => route.name === 'article' || Boolean(route.params?.id)
+
+watch(() => route.query.collection, (newCollection) => {
+  if (isArticleRoute()) return
+  const nextCollection =
+    typeof newCollection === 'string' && newCollection ? newCollection : undefined
+  if (nextCollection === appliedCollection) return
+  appliedCollection = nextCollection
   currentPage.value = parsePageQuery(route.query.page)
+  appliedPageQuery = currentPage.value
   articles.value = []
   window.scrollTo({ top: 0, behavior: 'auto' })
   fetchArticles(currentPage.value, false)
 })
 watch(() => route.query.page, (newPage) => {
+  if (isArticleRoute()) return
   const page = parsePageQuery(newPage)
+  if (page === appliedPageQuery) return
+  appliedPageQuery = page
   if (page === currentPage.value) return
   currentPage.value = page
   window.scrollTo({ top: 0, behavior: 'auto' })
@@ -186,7 +204,7 @@ onActivated(() => {
     <div v-else>
       <div class="divide-y divide-border">
         <ArticleCard v-for="(article, index) in articles" :key="article.id" :article="article"
-          :accent="accentOf(article.collectionId)" :number="(currentPage - 1) * limit + index + 1" />
+          :accent="accentOf(article.collectionId)" :number="pageOffset + index + 1" />
       </div>
 
       <div v-if="isMobile && hasMore" ref="sentinel" class="mt-8 h-16 flex items-center justify-center">

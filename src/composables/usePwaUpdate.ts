@@ -14,6 +14,7 @@ export function applyUpdate() {
 
 export function dismissUpdate() {
   needRefresh.value = false
+  applyUpdate()
 }
 
 export function usePwaUpdate() {

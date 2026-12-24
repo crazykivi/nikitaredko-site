@@ -262,6 +262,26 @@ describe('ArticlesView', () => {
         wrapper.unmount()
     })
 
+    it('does not reset or refetch when deactivated for an article route', async () => {
+        mocks.route = reactive({ name: 'articles', params: {}, query: { collection: 'go', page: '2' } })
+        ;(getArticlesFeed as any).mockResolvedValue(makeFeed(10, 25, 2))
+        const wrapper = mountView()
+        await flushPromises()
+        expect(getArticlesFeed).toHaveBeenCalledTimes(1)
+        scrollTo.mockClear()
+
+        mocks.route.name = 'article'
+        mocks.route.params = { id: 'a2' }
+        mocks.route.query = {}
+        await nextTick()
+        await flushPromises()
+
+        expect(getArticlesFeed).toHaveBeenCalledTimes(1)
+        expect(scrollTo).not.toHaveBeenCalled()
+        expect(wrapper.findAllComponents({ name: 'ArticleCard' }).length).toBe(10)
+        wrapper.unmount()
+    })
+
     it('updates isMobile on window resize', async () => {
         ;(getArticlesFeed as any).mockResolvedValue(makeFeed(2, 2))
         const wrapper = mountView()
@@ -272,6 +292,27 @@ describe('ArticlesView', () => {
         await nextTick()
         // mobile mode hides desktop pagination; assert no crash and list still there
         expect(wrapper.findAllComponents({ name: 'ArticleCard' }).length).toBe(2)
+        wrapper.unmount()
+    })
+
+    it('keeps card numbers stable after loading more on mobile', async () => {
+        setWidth(500)
+        ;(getArticlesFeed as any)
+            .mockResolvedValueOnce(makeFeed(10, 25, 1))
+            .mockResolvedValueOnce(makeFeed(10, 25, 2))
+        const wrapper = mountView()
+        await flushPromises()
+
+        const observer = observers[observers.length - 1]
+        observer.callback([{ isIntersecting: true }], observer as any)
+        await flushPromises()
+
+        const cards = wrapper.findAllComponents({ name: 'ArticleCard' })
+        expect(cards.length).toBe(20)
+        expect(cards[0].props('number')).toBe(1)
+        expect(cards[9].props('number')).toBe(10)
+        expect(cards[10].props('number')).toBe(11)
+        expect(cards[19].props('number')).toBe(20)
         wrapper.unmount()
     })
 })

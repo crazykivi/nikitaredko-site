@@ -61,4 +61,21 @@ describe('NotFoundView', () => {
         // animate самозакрывается (~t=4360), glitchInterval очищается в onUnmounted.
         expect(vi.getTimerCount()).toBe(0)
     })
+
+    it('clears the inner glitch animation interval when unmounted mid-animation', async () => {
+        const wrapper = mount(NotFoundView, {
+            global: {
+                stubs: { RouterLink: RouterLinkStub },
+                mocks: { $route: { fullPath: '/nope' } },
+            },
+        })
+
+        vi.advanceTimersByTime(4000)
+        vi.advanceTimersByTime(40)
+        await wrapper.vm.$nextTick()
+        expect(wrapper.find('h1').classes()).toContain('text-red-500')
+
+        wrapper.unmount()
+        expect(vi.getTimerCount()).toBe(0)
+    })
 })

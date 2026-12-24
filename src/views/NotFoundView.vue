@@ -4,6 +4,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 const glitchText = ref('404')
 const isGlitching = ref(false)
 let glitchInterval: ReturnType<typeof setInterval> | null = null
+let animateInterval: ReturnType<typeof setInterval> | null = null
 
 const characters = '!<>-_\\/[]{}—=+*^?#________'
 
@@ -13,7 +14,8 @@ const startGlitch = () => {
     let iteration = 0
     const target = '404'
 
-    const animate = setInterval(() => {
+    if (animateInterval) clearInterval(animateInterval)
+    animateInterval = setInterval(() => {
       glitchText.value = target
         .split('')
         .map((char, index) => {
@@ -25,7 +27,8 @@ const startGlitch = () => {
       iteration += 1 / 3
 
       if (iteration >= target.length) {
-        clearInterval(animate)
+        if (animateInterval) clearInterval(animateInterval)
+        animateInterval = null
         glitchText.value = target
         isGlitching.value = false
       }
@@ -39,6 +42,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (glitchInterval) clearInterval(glitchInterval)
+  if (animateInterval) clearInterval(animateInterval)
 })
 </script>
 

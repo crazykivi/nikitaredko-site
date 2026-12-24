@@ -75,4 +75,12 @@ describe('ArticleCard', () => {
         })
         expect(wrapper.text()).not.toContain('#')
     })
+
+    it('renders the passed card number', () => {
+        const wrapper = mount(ArticleCard, {
+            props: { article: makeArticle(), number: 11 },
+            global: { stubs: { RouterLink: RouterLinkStub } },
+        })
+        expect(wrapper.find('.article-number').text()).toBe('11')
+    })
 })

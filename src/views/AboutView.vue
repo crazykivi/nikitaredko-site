@@ -2,6 +2,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useHead } from '@unhead/vue'
 import { getAbout, type AboutResponse, type StackItem } from '../services/api'
+import { safeExternalUrl } from '../utils/safeUrl'
 
 const data = ref<AboutResponse | null>(null)
 const loading = ref(true)
@@ -23,16 +24,30 @@ const CAREER_TYPES = {
   education:  { label: 'Учёба',       dot: 'border-amber-400',   chip: 'text-amber-400 border-amber-400/30 bg-amber-400/10' },
   opensource: { label: 'Open Source', dot: 'border-violet-400',  chip: 'text-violet-400 border-violet-400/30 bg-violet-400/10' },
   freelance:  { label: 'Фриланс',     dot: 'border-rose-400',    chip: 'text-rose-400 border-rose-400/30 bg-rose-400/10' },
+  community:  { label: 'Сообщество',  dot: 'border-teal-400',    chip: 'text-teal-400 border-teal-400/30 bg-teal-400/10' },
+  other:      { label: 'Другое',      dot: 'border-zinc-400',    chip: 'text-zinc-400 border-zinc-400/30 bg-zinc-400/10' },
 } as const
 
 type CareerType = keyof typeof CAREER_TYPES
+
+// Same ordered rules as guessStageType in backend/handlers/about.go.
+const STAGE_TYPE_RULES: Array<{ type: CareerType; patterns: string[] }> = [
+  { type: 'freelance',  patterns: ['freelance', 'фриланс'] },
+  { type: 'education',  patterns: ['study', 'education', 'уч', 'стаж', 'колледж', 'универ'] },
+  { type: 'opensource', patterns: ['opensource', 'open source', 'github', 'контрибуц'] },
+  { type: 'community',  patterns: ['community', 'сообщество', 'митап', 'доклад'] },
+  { type: 'pet',        patterns: ['pet', 'пет', 'personal', 'инди', 'свои'] },
+  { type: 'work',       patterns: ['work', 'job', 'работ', 'служба'] },
+  { type: 'pet',        patterns: ['проект'] },
+]
 
 const stageType = (stage: AboutResponse['career'][number]): CareerType => {
   const t = (stage as { type?: string }).type
   if (t && t in CAREER_TYPES) return t as CareerType
   const text = `${stage.role} ${stage.company}`.toLowerCase()
-  if (/пет|pet|свои проекты/.test(text)) return 'pet'
-  if (/учёб|учеб|курс|универ/.test(text)) return 'education'
+  for (const rule of STAGE_TYPE_RULES) {
+    if (rule.patterns.some((pattern) => text.includes(pattern))) return rule.type
+  }
   return 'work'
 }
 
@@ -268,8 +283,8 @@ useHead({
             <div class="flex flex-wrap gap-2">
                 <template v-for="item in group.items" :key="item.name">
                 <a
-                    v-if="item.url"
-                    :href="item.url"
+                    v-if="safeExternalUrl(item.url)"
+                    :href="safeExternalUrl(item.url)"
                     target="_blank"
                     rel="noopener noreferrer"
                     @mouseenter="active = item"

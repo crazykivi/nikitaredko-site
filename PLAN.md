@@ -207,27 +207,70 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 
 > ✅ Лайтбокс и ленивая загрузка картинок уже смержены (PR #126). Ниже — оставшиеся фронтовые баги.
 
-- [ ] `return_url_articles` читается, но нигде не пишется (`ArticleView.goBack`) → «Назад к статьям» всегда на `/articles`.
+- [x] `return_url_articles` читается, но нигде не пишется (`ArticleView.goBack`) → «Назад к статьям» всегда на `/articles`.
       Хуже: watch'еры `ArticlesView` в keep-alive срабатывают при деактивации → возврат сбрасывает список на стр. 1,
       `onActivated` восстанавливает скролл старой позиции → restore сломан по построению.
-- [ ] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
+      _Сделано: `router.beforeEach` пишет `from.fullPath` в `return_url_articles` при уходе со списка; watcher'ы
+      `ArticlesView` игнорируют переход на статью и сравнивают query с последним применённым (не с `currentPage`),
+      поэтому возврат из статьи (в т.ч. после infinite scroll) не перезагружает список. Тесты:
+      `saves return url to the articles list when leaving articles route`,
+      `does not reset or refetch when deactivated for an article route`._
+- [x] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
       первая карточка становится «11», номера сдвигаются.
-- [ ] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;
+      _Сделано: `pageOffset` фиксируется при не-append загрузке; номер карточки `pageOffset + index + 1` и выводится
+      в `ArticleCard` (`number > 0`). Тесты: `renders the passed card number`,
+      `keeps card numbers stable after loading more on mobile`._
+- [x] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;
       компонент переиспользуется, DOM-инъекции не повторяются.
-- [ ] APK сломан: `useServerStatus` пингует относительный `/api/cache/health` (не `API_BASE`) → в WebView вечный баннер;
+      _Сделано: `watch(article)` после `nextTick()` повторно вызывает `injectCopyButtons()` и `updateActiveHeading()`.
+      Тест: `reinjects copy buttons after navigating to prev or next article`._
+- [x] APK сломан: `useServerStatus` пингует относительный `/api/cache/health` (не `API_BASE`) → в WebView вечный баннер;
       картинки статей с относительными `/api/attachments.redirect` не абсолютизируются через `VITE_API_URL`.
-- [ ] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML
+      _Сделано: `resolveApiUrl` (`utils/apiUrl.ts`) — `VITE_API_URL` для `/api/*`; используется в `useServerStatus`
+      и в markdown-renderer (image-токены и raw HTML `src`). Тесты: `uses VITE_API_URL for health check in native builds`,
+      `resolves relative /api image sources through VITE_API_URL`, `... in raw HTML ...`._
+- [x] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML
       вместо JS → dynamic import падает. Фикс: обработка `vite:preloadError` с reload. `dismissUpdate` оставляет на битой версии.
-- [ ] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA
+      _Сделано: `installPreloadErrorHandler()` в `main.ts` (preventDefault + reload); `dismissUpdate` вместо тихого
+      скрытия тоста применяет обновление (reload). Тесты: `preloadError.test.ts`,
+      `dismissUpdate resets needRefresh and reloads instead of staying on a broken bundle`._
+- [x] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA
       (defense-in-depth, рассинхрон static/SPA).
-- [ ] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов
+      _Сделано: `safeExternalUrl` (`utils/safeUrl.ts`) пропускает только `http(s)://`; About/Uses рендерят небезопасный URL
+      как обычный элемент без ссылки. Тесты: `does not render javascript: urls as links`,
+      `does not render javascript: stack urls as links`._
+- [x] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов
       дублируется и расходится с `guessStageType`.
-- [ ] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
-- [ ] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
+      _Сделано: добавлены `community`/`other`; fallback-эвристика приведена к упорядоченным правилам `typeRules` бэкенда.
+      Тест: `renders community and other career types and matches backend type guessing`._
+- [x] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
+      _Сделано: `animateInterval` сохраняется, сбрасывается при завершении и очищается в `onUnmounted`.
+      Тест: `clears the inner glitch animation interval when unmounted mid-animation`._
+- [x] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
       canonical = `window.location.href` (тянет query/utm).
-- [ ] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый; CommandPalette ищет только по 20 последним
-      (не через `/articles/search`); `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
-      `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
+      _Сделано: API статей отдаёт `updatedAt` (`Article.UpdatedAt` в бэкенде), `dateModified` берёт `updatedAt || createdAt`;
+      `publisher.logo` — `/icons/icon-192.png`; canonical и `og:url` — `origin + pathname` без query/hash.
+      Тесты: `uses updatedAt for dateModified when present`, `uses the site logo instead of the article og image for publisher`,
+      `strips query and hash from canonical and og:url`, `TestMapToArticlePreservesUpdatedAt`._
+- [x] Мелочи: `slugify` без дедупликации → duplicate `id`, TOC ведёт на первый.
+      _Сделано: `dedupeHeadingId` (`base`, `base-1`, `base-2`, ...) в renderer и `useArticleTOC`; TOC учитывает h1/h4-h6
+      в счётчике, чтобы id совпадали с отрендеренными заголовками. Тесты: `deduplicates heading ids for repeated heading texts`,
+      `deduplicates repeated heading ids in sync with the renderer`._
+- [x] Мелочи: CommandPalette ищет только по 20 последним (не через `/articles/search`).
+      _Сделано: при непустом query команда ищет через `searchArticles` с debounce 200мс и отменой прошлого запроса;
+      пустой query показывает recent feed. Тесты: `searches all articles through the search endpoint for non-empty queries`,
+      `finds articles beyond the latest feed via search endpoint`._
+- [x] Мелочи: `img.loading='lazy'` после вставки `v-html`.
+      _Сделано: markdown-renderer сразу выставляет `loading="lazy"` image-токенам и raw HTML `<img>` (до вставки через `v-html`).
+      Тест: `sets loading="lazy" on markdown and raw HTML images at render time`._
+- [x] Мелочи: в лайтбоксе нет focus trap.
+      _Сделано: `ImageLightbox` при открытии фокусирует первый элемент, удерживает `Tab`/`Shift+Tab` внутри
+      диалога и возвращает фокус на элемент-триггер после закрытия. Тесты: `moves focus into the dialog and traps
+      Tab/Shift+Tab inside it`, `restores focus to the previously focused element when closed`._
+- [x] Мелочи: `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
+      _Сделано: `ArticleCardTree.vue` удалён; `ArticleTreeItem` используется в сайдбаре для вложенных статей
+      (раскрытие/сворачивание по `expandedArticles`), поиск по-прежнему остаётся плоским списком с пометкой
+      «(заголовок)». Тест: `renders nested sidebar articles as an expandable tree`._
 
 ## PR 5 — SEO и документация
 

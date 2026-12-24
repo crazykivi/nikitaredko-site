@@ -121,4 +121,36 @@ describe('createMarkdownRenderer', () => {
         const html = md.render('<div class="raw">raw html</div>')
         expect(html).toContain('<div class="raw">raw html</div>')
     })
+
+    it('resolves relative /api image sources through VITE_API_URL', () => {
+        vi.stubEnv('VITE_API_URL', 'https://nikitaredko.ru')
+        const md = createMarkdownRenderer()
+        const html = md.render('![pic](/api/attachments.redirect?id=att1)')
+        expect(html).toContain('src="https://nikitaredko.ru/api/attachments.redirect?id=att1"')
+        vi.unstubAllEnvs()
+    })
+
+    it('resolves relative /api image sources in raw HTML through VITE_API_URL', () => {
+        vi.stubEnv('VITE_API_URL', 'https://nikitaredko.ru')
+        const md = createMarkdownRenderer()
+        const html = md.render('<img src="/api/attachments.redirect?id=att2" alt="x">')
+        expect(html).toContain('src="https://nikitaredko.ru/api/attachments.redirect?id=att2"')
+        vi.unstubAllEnvs()
+    })
+
+    it('deduplicates heading ids for repeated heading texts', () => {
+        const md = createMarkdownRenderer()
+        const html = md.render('## Повтор\n## Повтор\n### Повтор')
+        expect(html).toContain('<h2 id="повтор">')
+        expect(html).toContain('<h2 id="повтор-1">')
+        expect(html).toContain('<h3 id="повтор-2">')
+    })
+
+    it('sets loading="lazy" on markdown and raw HTML images at render time', () => {
+        const md = createMarkdownRenderer()
+        const markdownHtml = md.render('![pic](/api/attachments.redirect?id=att1)')
+        expect(markdownHtml).toContain('loading="lazy"')
+        const rawHtml = md.render('<img src="/api/attachments.redirect?id=att2" alt="x">')
+        expect(rawHtml).toContain('loading="lazy"')
+    })
 })

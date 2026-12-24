@@ -93,6 +93,16 @@ describe('router', () => {
             expect(sessionStorage.getItem('scroll_articles')).toBe('321')
         })
 
+        it('saves return url to the articles list when leaving articles route', async () => {
+            const { router } = await loadRouter()
+            await router.push('/articles?collection=go&page=2')
+            await router.isReady()
+            vi.advanceTimersByTime(50)
+
+            await router.push('/articles/a2')
+            expect(sessionStorage.getItem('return_url_articles')).toBe('/articles?collection=go&page=2')
+        })
+
         it('does not save scroll when leaving another route', async () => {
             const { router } = await loadRouter()
             await router.push('/')

@@ -104,4 +104,60 @@ describe('ImageLightbox', () => {
         })
         expect(document.body.querySelector('.lightbox-caption')).toBeNull()
     })
+
+    it('moves focus into the dialog and traps Tab/Shift+Tab inside it', async () => {
+        const wrapper = mount(ImageLightbox, {
+            props: { open: true, images, index: 0 },
+            attachTo: document.body,
+        })
+        await Promise.resolve()
+        await Promise.resolve()
+
+        const closeBtn = document.body.querySelector('.lightbox-close') as HTMLButtonElement
+        const nextBtn = document.body.querySelector('.lightbox-next') as HTMLButtonElement
+        const prevBtn = document.body.querySelector('.lightbox-prev') as HTMLButtonElement
+        expect(document.activeElement).toBe(closeBtn)
+
+        nextBtn.focus()
+        const tabForward = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+        document.dispatchEvent(tabForward)
+        expect(tabForward.defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(closeBtn)
+
+        closeBtn.focus()
+        const tabBack = new KeyboardEvent('keydown', {
+            key: 'Tab',
+            shiftKey: true,
+            bubbles: true,
+            cancelable: true,
+        })
+        document.dispatchEvent(tabBack)
+        expect(tabBack.defaultPrevented).toBe(true)
+        expect(document.activeElement).toBe(nextBtn)
+
+        prevBtn.focus()
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+        expect(document.activeElement).not.toBe(closeBtn)
+        expect(document.body.querySelector('.lightbox-overlay')!.contains(document.activeElement)).toBe(true)
+        wrapper.unmount()
+    })
+
+    it('restores focus to the previously focused element when closed', async () => {
+        const trigger = document.createElement('button')
+        document.body.appendChild(trigger)
+        trigger.focus()
+        const wrapper = mount(ImageLightbox, {
+            props: { open: false, images, index: 0 },
+            attachTo: document.body,
+        })
+        await wrapper.setProps({ open: true })
+        await Promise.resolve()
+        await Promise.resolve()
+        expect(document.activeElement).not.toBe(trigger)
+
+        await wrapper.setProps({ open: false })
+        await Promise.resolve()
+        expect(document.activeElement).toBe(trigger)
+        wrapper.unmount()
+    })
 })

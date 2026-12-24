@@ -56,4 +56,14 @@ describe('useArticleTOC', () => {
             { id: 'third', text: 'Third', level: 3 },
         ])
     })
+
+    it('deduplicates repeated heading ids in sync with the renderer', () => {
+        const content = ref('# Intro\n## Intro\n## Intro\n### Intro')
+        const { tocItems } = useArticleTOC(content)
+        expect(tocItems.value).toEqual([
+            { id: 'intro-1', text: 'Intro', level: 2 },
+            { id: 'intro-2', text: 'Intro', level: 2 },
+            { id: 'intro-3', text: 'Intro', level: 3 },
+        ])
+    })
 })
