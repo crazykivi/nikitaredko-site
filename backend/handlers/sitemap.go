@@ -40,17 +40,19 @@ var sitemapTmpl = template.Must(template.New("sitemap").Funcs(template.FuncMap{
 }).Parse(sitemapTemplateSrc))
 
 func (h *ArticleHandler) GetSitemap(c *gin.Context) {
-	cacheKey := "sitemap_feed" + feedCacheKeySuffix(c)
+	cacheKey, cacheable := h.feedCacheKey(c, "sitemap_feed")
 
-	if cached, found := h.cache.Get(cacheKey); found {
-		if s, ok := cached.(string); ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			c.Header("Content-Type", "application/xml; charset=utf-8")
-			c.String(http.StatusOK, s)
-			return
+	if cacheable {
+		if cached, found := h.cache.Get(cacheKey); found {
+			if s, ok := cached.(string); ok {
+				log.Printf("[Cache] HIT: %s", cacheKey)
+				c.Header("Content-Type", "application/xml; charset=utf-8")
+				c.String(http.StatusOK, s)
+				return
+			}
+			log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
+			h.cache.Delete(cacheKey)
 		}
-		log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
-		h.cache.Delete(cacheKey)
 	}
 
 	log.Printf("[Cache] MISS: %s", cacheKey)
@@ -136,7 +138,9 @@ func (h *ArticleHandler) GetSitemap(c *gin.Context) {
 	}
 
 	sitemapXML := buf.String()
-	h.cache.Set(cacheKey, sitemapXML)
+	if cacheable {
+		h.cache.Set(cacheKey, sitemapXML)
+	}
 	c.Header("Content-Type", "application/xml; charset=utf-8")
 	c.String(http.StatusOK, sitemapXML)
 }

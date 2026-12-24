@@ -23,6 +23,7 @@ singleflight в docs/collections/OG — всё это уже хорошо.
   (502 вместо 500/утечки внутренних ошибок), ошибка unmarshal больше не глотается в 404. `go test ./...` и `go vet ./...` pass.
 - ✅ **Остаток бэкенд-надёжности**: готово, ветка `fix/backend-hardening` (стек на `fix/backend-stale-eviction`, PR #137).
   stale-eviction, GetArticle singleflight, таймауты http.Server, soft-404, cache-политики, attachments, golangci-lint в CI.
+- ✅ **PR #146 — фиксы безопасности статей и лент** (ветка `fix/1`, коммит `d4f3adf`): валидация id и негативный кэш 404 в `GetArticle`, ревалидация статьи из кэшированного списка в `ResolveArticlePage`, ограничение host-вариантов кэша RSS/sitemap (≤8), предупреждение про обязательный `OUTLINE_WEBHOOK_SECRET` в README. Тесты — `backend/handlers/security_regressions_test.go`; `go test ./...`, `go vet ./...`, `npm run test` pass.
 - ⏭️ **Следующая задача — PR 3** (распил раздутых файлов), затем PR 4 (фронтенд).
 
 ### Ревью PR #137 / #138 (P1–P6 + мелочи)

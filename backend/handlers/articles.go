@@ -200,6 +200,7 @@ type ArticleHandler struct {
 	stateMu               sync.Mutex
 	verifiedAt            map[string]time.Time
 	pageNotFoundUntil     map[string]time.Time
+	feedHosts             map[string]struct{}
 	now                   func() time.Time
 }
 
@@ -787,6 +788,13 @@ func (h *ArticleHandler) needsRevalidation(id string) bool {
 	return h.currentTime().Sub(verified) >= articleRevalidateInterval
 }
 
+func (h *ArticleHandler) isVerified(id string) bool {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	_, ok := h.verifiedAt[id]
+	return ok
+}
+
 func (h *ArticleHandler) markVerified(id string) {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
@@ -846,6 +854,14 @@ func (h *ArticleHandler) markPageNotFound(id string) {
 
 func (h *ArticleHandler) GetArticle(c *gin.Context) {
 	id := c.Param("id")
+	if !isValidArticleID(id) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
+		return
+	}
+	if h.isPageNotFoundCached(id) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Article not found"})
+		return
+	}
 	cacheKey := "article_" + id
 	if cached, found := h.cache.Get(cacheKey); found {
 		article, ok := cached.(Article)
@@ -960,6 +976,7 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 		if errors.Is(err, ErrOutlineNotFound) {
 			h.cache.Evict(cacheKey)
 			h.forgetVerified(id)
+			h.markPageNotFound(id)
 		}
 		return Article{}, err
 	}
@@ -988,7 +1005,14 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 	h.cache.Set(cacheKey, article)
 	h.cache.SetStale(cacheKey, article)
 	h.markVerified(id)
+	h.clearPageNotFound(id)
 	return article, nil
+}
+
+func (h *ArticleHandler) clearPageNotFound(id string) {
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	delete(h.pageNotFoundUntil, id)
 }
 
 // isArticleServable проверяет, что документ по-прежнему публично отдаётся
@@ -1244,6 +1268,9 @@ func (h *ArticleHandler) getPublicArticles() ([]Article, error) {
 		sort.Slice(articles, func(i, j int) bool {
 			return articles[i].CreatedAt > articles[j].CreatedAt
 		})
+		for _, art := range articles {
+			h.markVerified(art.ID)
+		}
 
 		return articles, nil
 	})
@@ -1663,11 +1690,14 @@ func (h *ArticleHandler) ResolveArticlePage(ctx context.Context, id string) bool
 	if !isValidArticleID(id) {
 		return false
 	}
-	if article, err := h.FindPublicArticle(id); err == nil && article != nil {
-		return true
-	}
 	if h.isPageNotFoundCached(id) {
 		return false
+	}
+	if article, err := h.FindPublicArticle(id); err == nil && article != nil {
+		if !h.isVerified(id) || !h.needsRevalidation(id) {
+			return true
+		}
+		return h.revalidateCachedArticle(id)
 	}
 	result, _, _ := h.sfGroup.Do("resolve:"+id, func() (interface{}, error) {
 		if h.isPageNotFoundCached(id) {
@@ -1682,6 +1712,27 @@ func (h *ArticleHandler) ResolveArticlePage(ctx context.Context, id string) bool
 			}
 			return true, nil
 		}
+		return true, nil
+	})
+	ok, _ := result.(bool)
+	return ok
+}
+
+func (h *ArticleHandler) revalidateCachedArticle(id string) bool {
+	result, _, _ := h.sfGroup.Do("verify:article_"+id, func() (interface{}, error) {
+		servable, err := h.isArticleServable(context.Background(), id)
+		if err != nil && !errors.Is(err, ErrOutlineNotFound) {
+			h.markVerified(id)
+			return true, nil
+		}
+		if err != nil || !servable {
+			h.cache.Evict("article_" + id)
+			h.forgetVerified(id)
+			h.markPageNotFound(id)
+			return false, nil
+		}
+		h.markVerified(id)
+		h.clearPageNotFound(id)
 		return true, nil
 	})
 	ok, _ := result.(bool)
