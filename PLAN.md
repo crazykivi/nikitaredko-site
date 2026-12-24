@@ -225,8 +225,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано: `resolveApiUrl` (`utils/apiUrl.ts`) — `VITE_API_URL` для `/api/*`; используется в `useServerStatus`
       и в markdown-renderer (image-токены и raw HTML `src`). Тесты: `uses VITE_API_URL for health check in native builds`,
       `resolves relative /api image sources through VITE_API_URL`, `... in raw HTML ...`._
-- [ ] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML
+- [x] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML
       вместо JS → dynamic import падает. Фикс: обработка `vite:preloadError` с reload. `dismissUpdate` оставляет на битой версии.
+      _Сделано: `installPreloadErrorHandler()` в `main.ts` (preventDefault + reload); `dismissUpdate` вместо тихого
+      скрытия тоста применяет обновление (reload). Тесты: `preloadError.test.ts`,
+      `dismissUpdate resets needRefresh and reloads instead of staying on a broken bundle`._
 - [ ] `:href="item.url"` в About/Uses без валидации схемы → `javascript:` из Outline-документа кликабелен в SPA
       (defense-in-depth, рассинхрон static/SPA).
 - [ ] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов

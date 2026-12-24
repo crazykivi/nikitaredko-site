@@ -123,6 +123,17 @@ describe('usePwaUpdate', () => {
         expect(reload).toHaveBeenCalledTimes(1)
     })
 
+    it('dismissUpdate resets needRefresh and reloads instead of staying on a broken bundle', async () => {
+        const { state } = await loadPwa()
+        const opts = mocks.registerSW.mock.calls[0][0]
+        opts.onNeedReload()
+        expect(state.needRefresh.value).toBe(true)
+
+        state.dismissUpdate()
+        expect(state.needRefresh.value).toBe(false)
+        expect(reload).toHaveBeenCalledTimes(1)
+    })
+
     it('dismissUpdate resets needRefresh', async () => {
         const { state } = await loadPwa()
         const opts = mocks.registerSW.mock.calls[0][0]
