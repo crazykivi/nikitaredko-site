@@ -200,7 +200,7 @@ type ArticleHandler struct {
 	stateMu               sync.Mutex
 	verifiedAt            map[string]time.Time
 	pageNotFoundUntil     map[string]time.Time
-	feedHosts             map[string]struct{}
+	feedHosts             map[string]time.Time
 	now                   func() time.Time
 }
 
@@ -1015,6 +1015,19 @@ func (h *ArticleHandler) clearPageNotFound(id string) {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
 	delete(h.pageNotFoundUntil, id)
+}
+
+func (h *ArticleHandler) ForgetArticleState(id string) {
+	h.clearPageNotFound(id)
+	h.forgetVerified(id)
+}
+
+func (h *ArticleHandler) ForgetAllState() {
+	h.stateMu.Lock()
+	h.pageNotFoundUntil = nil
+	h.verifiedAt = nil
+	h.feedHosts = nil
+	h.stateMu.Unlock()
 }
 
 // isArticleServable проверяет, что документ по-прежнему публично отдаётся

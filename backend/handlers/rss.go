@@ -99,16 +99,22 @@ func (h *ArticleHandler) feedCacheKey(c *gin.Context, base string) (string, bool
 	key := base + ":" + host
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
-	if _, ok := h.feedHosts[host]; ok {
-		return key, true
-	}
-	if len(h.feedHosts) >= maxFeedHostVariants {
-		return base, false
-	}
 	if h.feedHosts == nil {
-		h.feedHosts = make(map[string]struct{})
+		h.feedHosts = make(map[string]time.Time)
 	}
-	h.feedHosts[host] = struct{}{}
+	if _, ok := h.feedHosts[host]; !ok && len(h.feedHosts) >= maxFeedHostVariants {
+		var oldestHost string
+		var oldestTime time.Time
+		for k, t := range h.feedHosts {
+			if oldestHost == "" || t.Before(oldestTime) {
+				oldestHost, oldestTime = k, t
+			}
+		}
+		delete(h.feedHosts, oldestHost)
+		h.cache.Evict("rss_feed:" + oldestHost)
+		h.cache.Evict("sitemap_feed:" + oldestHost)
+	}
+	h.feedHosts[host] = h.currentTime()
 	return key, true
 }
 

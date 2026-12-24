@@ -1,5 +1,7 @@
 import { computed, type Ref } from 'vue'
-import { dedupeHeadingId, slugify } from '../utils/markdownRenderer'
+import { createMarkdownRenderer, dedupeHeadingId, slugify } from '../utils/markdownRenderer'
+
+const tocParser = createMarkdownRenderer()
 
 export interface TOCItem {
     id: string
@@ -18,24 +20,16 @@ export function useArticleTOC(content: Ref<string | undefined>) {
 function extractHeadings(markdown: string): TOCItem[] {
     const headings: TOCItem[] = []
     const seen = new Map<string, number>()
-    let inCodeBlock = false
-
-    for (const line of markdown.split('\n')) {
-        const trimmed = line.trim()
-        if (trimmed.startsWith('```')) {
-            inCodeBlock = !inCodeBlock
-            continue
-        }
-        if (inCodeBlock) continue
-
-        const match = trimmed.match(/^(#{1,6})\s+(.+)$/)
-        if (match) {
-            const text = match[2].trim()
-            const level = match[1].length
-            const id = dedupeHeadingId(slugify(text), seen)
-            if (level >= 2 && level <= 3) {
-                headings.push({ id, text, level })
-            }
+    const tokens = tocParser.parse(markdown, {})
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i]
+        if (token.type !== 'heading_open') continue
+        const inline = tokens[i + 1]
+        if (inline?.type !== 'inline') continue
+        const level = Number(token.tag.slice(1))
+        const id = dedupeHeadingId(slugify(inline.content), seen)
+        if (level >= 2 && level <= 3) {
+            headings.push({ id, text: inline.content.trim(), level })
         }
     }
     return headings
