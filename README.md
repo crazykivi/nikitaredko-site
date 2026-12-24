@@ -211,7 +211,9 @@ OUTLINE_API_KEY=ol_api_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 # Разрешённые коллекции (через запятую).
 OUTLINE_ALLOWED_COLLECTIONS=Гайды,Новости,Мысли
 
-# Секрет для вебхуков от Outline (используется для инвалидации кэша)
+# Секрет для вебхуков от Outline. ОБЯЗАТЕЛЕН в продакшене: без вебхука
+# скрытые/черновые статьи живут в списках, RSS, sitemap и prerender
+# до истечения CACHE_TTL_MINUTES (30 минут).
 OUTLINE_WEBHOOK_SECRET=your-webhook-secret-here
 
 # ID документов со статическими страницами (опционально)

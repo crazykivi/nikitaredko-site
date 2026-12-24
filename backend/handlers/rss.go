@@ -41,6 +41,7 @@ func xmlCDATA(s string) string {
 	return strings.ReplaceAll(s, "]]>", "]]]]><![CDATA[>")
 }
 
+const maxFeedHostVariants = 8
 const rssTemplateSrc = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
@@ -90,18 +91,41 @@ func feedCacheKeySuffix(c *gin.Context) string {
 	return ":" + c.Request.Host
 }
 
-func (h *ArticleHandler) GetRSS(c *gin.Context) {
-	cacheKey := "rss_feed" + feedCacheKeySuffix(c)
+func (h *ArticleHandler) feedCacheKey(c *gin.Context, base string) (string, bool) {
+	if strings.TrimSpace(os.Getenv("SITE_URL")) != "" {
+		return base, true
+	}
+	host := c.Request.Host
+	key := base + ":" + host
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	if _, ok := h.feedHosts[host]; ok {
+		return key, true
+	}
+	if len(h.feedHosts) >= maxFeedHostVariants {
+		return base, false
+	}
+	if h.feedHosts == nil {
+		h.feedHosts = make(map[string]struct{})
+	}
+	h.feedHosts[host] = struct{}{}
+	return key, true
+}
 
-	if cached, found := h.cache.Get(cacheKey); found {
-		if s, ok := cached.(string); ok {
-			log.Printf("[Cache] HIT: %s", cacheKey)
-			c.Header("Content-Type", "application/xml; charset=utf-8")
-			c.String(http.StatusOK, s)
-			return
+func (h *ArticleHandler) GetRSS(c *gin.Context) {
+	cacheKey, cacheable := h.feedCacheKey(c, "rss_feed")
+
+	if cacheable {
+		if cached, found := h.cache.Get(cacheKey); found {
+			if s, ok := cached.(string); ok {
+				log.Printf("[Cache] HIT: %s", cacheKey)
+				c.Header("Content-Type", "application/xml; charset=utf-8")
+				c.String(http.StatusOK, s)
+				return
+			}
+			log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
+			h.cache.Delete(cacheKey)
 		}
-		log.Printf("[Cache] CORRUPTED: %s (type %T), deleting", cacheKey, cached)
-		h.cache.Delete(cacheKey)
 	}
 
 	log.Printf("[Cache] MISS: %s", cacheKey)
@@ -179,7 +203,9 @@ func (h *ArticleHandler) GetRSS(c *gin.Context) {
 	}
 
 	rssXML := buf.String()
-	h.cache.Set(cacheKey, rssXML)
+	if cacheable {
+		h.cache.Set(cacheKey, rssXML)
+	}
 
 	c.Header("Content-Type", "application/xml; charset=utf-8")
 	c.String(http.StatusOK, rssXML)
