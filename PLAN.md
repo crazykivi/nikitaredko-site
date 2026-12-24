@@ -262,8 +262,11 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 - [x] Мелочи: `img.loading='lazy'` после вставки `v-html`.
       _Сделано: markdown-renderer сразу выставляет `loading="lazy"` image-токенам и raw HTML `<img>` (до вставки через `v-html`).
       Тест: `sets loading="lazy" on markdown and raw HTML images at render time`._
-- [ ] Мелочи: в лайтбоксе нет focus trap;
-      `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
+- [x] Мелочи: в лайтбоксе нет focus trap.
+      _Сделано: `ImageLightbox` при открытии фокусирует первый элемент, удерживает `Tab`/`Shift+Tab` внутри
+      диалога и возвращает фокус на элемент-триггер после закрытия. Тесты: `moves focus into the dialog and traps
+      Tab/Shift+Tab inside it`, `restores focus to the previously focused element when closed`._
+- [ ] Мелочи: `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
 
 ## PR 5 — SEO и документация
 
