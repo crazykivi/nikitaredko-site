@@ -235,8 +235,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано: `safeExternalUrl` (`utils/safeUrl.ts`) пропускает только `http(s)://`; About/Uses рендерят небезопасный URL
       как обычный элемент без ссылки. Тесты: `does not render javascript: urls as links`,
       `does not render javascript: stack urls as links`._
-- [ ] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов
+- [x] AboutView: фронтовый `CAREER_TYPES` не знает `community`/`other` → показываются как «Работа»; логика типов
       дублируется и расходится с `guessStageType`.
+      _Сделано: добавлены `community`/`other`; fallback-эвристика приведена к упорядоченным правилам `typeRules` бэкенда.
+      Тест: `renders community and other career types and matches backend type guessing`._
 - [ ] NotFoundView: внутренний 40ms-interval глитча не чистится в `onUnmounted`.
 - [ ] articleSeo: `dateModified = createdAt` (updatedAt нет в API), `publisher.logo` = OG-картинка статьи вместо логотипа,
       canonical = `window.location.href` (тянет query/utm).
