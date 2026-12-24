@@ -132,14 +132,30 @@ const getWord = (count: number) => {
 const collectionName = computed(() => {
   return route.query.collection ? 'Статьи в категории' : 'Все статьи'
 })
-watch(() => route.query.collection, () => {
+let appliedPageQuery = parsePageQuery(route.query.page)
+let appliedCollection =
+  typeof route.query.collection === 'string' && route.query.collection
+    ? route.query.collection
+    : undefined
+const isArticleRoute = () => route.name === 'article' || Boolean(route.params?.id)
+
+watch(() => route.query.collection, (newCollection) => {
+  if (isArticleRoute()) return
+  const nextCollection =
+    typeof newCollection === 'string' && newCollection ? newCollection : undefined
+  if (nextCollection === appliedCollection) return
+  appliedCollection = nextCollection
   currentPage.value = parsePageQuery(route.query.page)
+  appliedPageQuery = currentPage.value
   articles.value = []
   window.scrollTo({ top: 0, behavior: 'auto' })
   fetchArticles(currentPage.value, false)
 })
 watch(() => route.query.page, (newPage) => {
+  if (isArticleRoute()) return
   const page = parsePageQuery(newPage)
+  if (page === appliedPageQuery) return
+  appliedPageQuery = page
   if (page === currentPage.value) return
   currentPage.value = page
   window.scrollTo({ top: 0, behavior: 'auto' })

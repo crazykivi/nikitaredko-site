@@ -206,9 +206,14 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 
 > ✅ Лайтбокс и ленивая загрузка картинок уже смержены (PR #126). Ниже — оставшиеся фронтовые баги.
 
-- [ ] `return_url_articles` читается, но нигде не пишется (`ArticleView.goBack`) → «Назад к статьям» всегда на `/articles`.
+- [x] `return_url_articles` читается, но нигде не пишется (`ArticleView.goBack`) → «Назад к статьям» всегда на `/articles`.
       Хуже: watch'еры `ArticlesView` в keep-alive срабатывают при деактивации → возврат сбрасывает список на стр. 1,
       `onActivated` восстанавливает скролл старой позиции → restore сломан по построению.
+      _Сделано: `router.beforeEach` пишет `from.fullPath` в `return_url_articles` при уходе со списка; watcher'ы
+      `ArticlesView` игнорируют переход на статью и сравнивают query с последним применённым (не с `currentPage`),
+      поэтому возврат из статьи (в т.ч. после infinite scroll) не перезагружает список. Тесты:
+      `saves return url to the articles list when leaving articles route`,
+      `does not reset or refetch when deactivated for an article route`._
 - [ ] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
       первая карточка становится «11», номера сдвигаются.
 - [ ] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;

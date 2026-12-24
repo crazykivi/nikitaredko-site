@@ -55,6 +55,7 @@ router.beforeEach((_to, from) => {
   startLoading()
   if (from.name === 'articles') {
     sessionStorage.setItem('scroll_articles', window.scrollY.toString())
+    sessionStorage.setItem('return_url_articles', from.fullPath)
   }
 })
 

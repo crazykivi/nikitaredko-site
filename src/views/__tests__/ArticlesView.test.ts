@@ -262,6 +262,26 @@ describe('ArticlesView', () => {
         wrapper.unmount()
     })
 
+    it('does not reset or refetch when deactivated for an article route', async () => {
+        mocks.route = reactive({ name: 'articles', params: {}, query: { collection: 'go', page: '2' } })
+        ;(getArticlesFeed as any).mockResolvedValue(makeFeed(10, 25, 2))
+        const wrapper = mountView()
+        await flushPromises()
+        expect(getArticlesFeed).toHaveBeenCalledTimes(1)
+        scrollTo.mockClear()
+
+        mocks.route.name = 'article'
+        mocks.route.params = { id: 'a2' }
+        mocks.route.query = {}
+        await nextTick()
+        await flushPromises()
+
+        expect(getArticlesFeed).toHaveBeenCalledTimes(1)
+        expect(scrollTo).not.toHaveBeenCalled()
+        expect(wrapper.findAllComponents({ name: 'ArticleCard' }).length).toBe(10)
+        wrapper.unmount()
+    })
+
     it('updates isMobile on window resize', async () => {
         ;(getArticlesFeed as any).mockResolvedValue(makeFeed(2, 2))
         const wrapper = mountView()
