@@ -259,7 +259,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       _Сделано: при непустом query команда ищет через `searchArticles` с debounce 200мс и отменой прошлого запроса;
       пустой query показывает recent feed. Тесты: `searches all articles through the search endpoint for non-empty queries`,
       `finds articles beyond the latest feed via search endpoint`._
-- [ ] Мелочи: `img.loading='lazy'` после вставки `v-html`; в лайтбоксе нет focus trap;
+- [x] Мелочи: `img.loading='lazy'` после вставки `v-html`.
+      _Сделано: markdown-renderer сразу выставляет `loading="lazy"` image-токенам и raw HTML `<img>` (до вставки через `v-html`).
+      Тест: `sets loading="lazy" on markdown and raw HTML images at render time`._
+- [ ] Мелочи: в лайтбоксе нет focus trap;
       `ArticleCardTree.vue`/`ArticleTreeItem.vue` — мёртвый код с тестами.
 
 ## PR 5 — SEO и документация

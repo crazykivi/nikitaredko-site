@@ -82,11 +82,17 @@ function resolveImageSources(md: MarkdownIt): void {
     md.renderer.rules.image = (tokens, idx, options, env, self) => {
         const src = tokens[idx].attrGet('src')
         if (src) tokens[idx].attrSet('src', resolveApiUrl(src))
+        tokens[idx].attrSet('loading', 'lazy')
         return defaultImage(tokens, idx, options, env, self)
     }
 
+    const addLazyLoading = (html: string): string =>
+        html.replace(/<img\b(?![^>]*\bloading=)([^>]*)>/gi, '<img loading="lazy"$1>')
+
     const resolveHtmlSrc = (html: string): string =>
-        html.replace(/(\bsrc=(["']))(\/api\/[^"']*)/gi, (_m, prefix, _q, url) => `${prefix}${resolveApiUrl(url)}`)
+        addLazyLoading(
+            html.replace(/(\bsrc=(["']))(\/api\/[^"']*)/gi, (_m, prefix, _q, url) => `${prefix}${resolveApiUrl(url)}`),
+        )
 
     const defaultHtmlBlock =
         md.renderer.rules.html_block ?? ((tokens, idx) => tokens[idx].content)
