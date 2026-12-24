@@ -216,8 +216,10 @@ singleflight в docs/collections/OG — всё это уже хорошо.
       `does not reset or refetch when deactivated for an article route`._
 - [ ] Перенумерация карточек на мобильном infinite scroll: `:number="(currentPage-1)*limit+index+1"` — после `loadMore`
       первая карточка становится «11», номера сдвигаются.
-- [ ] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;
+- [x] Кнопки «Копировать» пропадают после prev/next: `injectCopyButtons()`/`updateActiveHeading()` только в `onMounted`;
       компонент переиспользуется, DOM-инъекции не повторяются.
+      _Сделано: `watch(article)` после `nextTick()` повторно вызывает `injectCopyButtons()` и `updateActiveHeading()`.
+      Тест: `reinjects copy buttons after navigating to prev or next article`._
 - [ ] APK сломан: `useServerStatus` пингует относительный `/api/cache/health` (не `API_BASE`) → в WebView вечный баннер;
       картинки статей с относительными `/api/attachments.redirect` не абсолютизируются через `VITE_API_URL`.
 - [ ] Навигация молча ломается после деплоя: `skipWaiting+clientsClaim`, старые чанки исчезают, сервер отдаёт 200 HTML

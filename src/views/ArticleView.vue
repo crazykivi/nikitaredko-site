@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, nextTick, ref, computed } from "vue";
+import { onMounted, onUnmounted, nextTick, ref, computed, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useHead } from "@unhead/vue";
 import DOMPurify from "dompurify";
@@ -117,6 +117,13 @@ onMounted(async () => {
   window.addEventListener("scroll", updateActiveHeading, {
     passive: true,
   });
+});
+
+watch(article, async (current) => {
+  if (!current) return;
+  await nextTick();
+  injectCopyButtons();
+  updateActiveHeading();
 });
 
 onUnmounted(() => {
