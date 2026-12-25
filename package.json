@@ -24,17 +24,17 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@capacitor/android": "^8.7.1",
-    "@capacitor/core": "^8.6.3",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
     "@giscus/vue": "^3.1.1",
     "@unhead/vue": "^3.5.5",
     "dompurify": "^3.5.2",
     "highlight.js": "^11.13.0",
-    "markdown-it": "^14.3.4",
+    "markdown-it": "^15.2.0",
     "markdown-it-container": "^4.0.0",
-    "nanoid": "^3.3.20",
+    "nanoid": "^6.0.2",
     "vue": "^3.5.48",
-    "vue-router": "^4.6.5"
+    "vue-router": "^5.7.6"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
