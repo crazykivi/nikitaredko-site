@@ -1053,9 +1053,19 @@ func (h *ArticleHandler) isArticleServable(ctx context.Context, id string) (bool
 	return allowed, nil
 }
 
+func (h *ArticleHandler) isServiceDocument(id string) bool {
+	if id == "" {
+		return false
+	}
+	return id == os.Getenv("USES_DOCUMENT_ID") || id == os.Getenv("ABOUT_DOCUMENT_ID")
+}
+
 func (h *ArticleHandler) canServeDocument(doc OutlineDocument) (bool, string, error) {
 	if h.isHidden(doc) {
 		return false, "", nil
+	}
+	if h.isServiceDocument(doc.ID) {
+		return true, "", nil
 	}
 
 	collectionsMap, err := h.fetchCollectionsMap()
