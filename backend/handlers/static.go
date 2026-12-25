@@ -30,7 +30,16 @@ var (
 	reOgURL    = regexp.MustCompile(`<meta[^>]*\sproperty="og:url"[^>]*>`)
 	reOgType   = regexp.MustCompile(`<meta[^>]*\sproperty="og:type"[^>]*>`)
 	reOgImage  = regexp.MustCompile(`<meta[^>]*\sproperty="og:image"[^>]*>`)
-	seoRegexes = []struct {
+
+	reCanonical     = regexp.MustCompile(`<link[^>]*\srel="canonical"[^>]*>`)
+	reOgImageWidth  = regexp.MustCompile(`<meta[^>]*\sproperty="og:image:width"[^>]*>`)
+	reOgImageHeight = regexp.MustCompile(`<meta[^>]*\sproperty="og:image:height"[^>]*>`)
+	reOgLocale      = regexp.MustCompile(`<meta[^>]*\sproperty="og:locale"[^>]*>`)
+	reTwitterCard   = regexp.MustCompile(`<meta[^>]*\sname="twitter:card"[^>]*>`)
+	reTwitterTitle  = regexp.MustCompile(`<meta[^>]*\sname="twitter:title"[^>]*>`)
+	reTwitterDesc   = regexp.MustCompile(`<meta[^>]*\sname="twitter:description"[^>]*>`)
+	reTwitterImage  = regexp.MustCompile(`<meta[^>]*\sname="twitter:image"[^>]*>`)
+	seoRegexes      = []struct {
 		name string
 		re   *regexp.Regexp
 	}{
@@ -45,6 +54,15 @@ var (
 )
 
 const appMountMarker = `<div id="app"></div>`
+
+// replaceOrAppendTag заменяет тег по regex, а если его нет в шаблоне —
+// добавляет перед </head>, чтобы prerender не терял социальные метаданные.
+func replaceOrAppendTag(s string, re *regexp.Regexp, tag string) string {
+	if re.MatchString(s) {
+		return re.ReplaceAllStringFunc(s, func(string) string { return tag })
+	}
+	return strings.Replace(s, "</head>", tag+"\n</head>", 1)
+}
 
 // Содержимое Outline рендерится на сервере для краулеров и AI-агентов,
 // которые не выполняют JS. Vue при монтировании очищает #app и заменяет его.
@@ -104,12 +122,8 @@ func ValidateSEOTemplate(htmlContent []byte) {
 }
 
 func (h *ArticleHandler) injectArticleSEO(htmlBody []byte, a *Article, c *gin.Context) []byte {
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := c.Request.Host
-	pageURL := scheme + "://" + host + "/articles/" + a.ID
+	baseURL := siteBaseURL(c)
+	pageURL := baseURL + "/articles/" + a.ID
 
 	title := a.Title + " | Nikita Redko"
 	desc := strings.TrimSpace(strings.ReplaceAll(a.Excerpt, "\n", " "))
@@ -125,7 +139,16 @@ func (h *ArticleHandler) injectArticleSEO(htmlBody []byte, a *Article, c *gin.Co
 	s = reOgDesc.ReplaceAllString(s, `<meta property="og:description" content="`+esc(desc)+`" />`)
 	s = reOgURL.ReplaceAllString(s, `<meta property="og:url" content="`+esc(pageURL)+`" />`)
 	s = reOgType.ReplaceAllString(s, `<meta property="og:type" content="article" />`)
-	s = reOgImage.ReplaceAllString(s, `<meta property="og:image" content="`+esc(scheme+"://"+host+"/api/og/"+a.ID)+`" />`)
+	ogImageURL := baseURL + "/api/og/" + a.ID
+	s = reOgImage.ReplaceAllString(s, `<meta property="og:image" content="`+esc(ogImageURL)+`" />`)
+	s = replaceOrAppendTag(s, reCanonical, `<link rel="canonical" href="`+esc(pageURL)+`" />`)
+	s = replaceOrAppendTag(s, reOgImageWidth, `<meta property="og:image:width" content="1200" />`)
+	s = replaceOrAppendTag(s, reOgImageHeight, `<meta property="og:image:height" content="630" />`)
+	s = replaceOrAppendTag(s, reOgLocale, `<meta property="og:locale" content="ru_RU" />`)
+	s = replaceOrAppendTag(s, reTwitterCard, `<meta name="twitter:card" content="summary_large_image" />`)
+	s = replaceOrAppendTag(s, reTwitterTitle, `<meta name="twitter:title" content="`+esc(title)+`" />`)
+	s = replaceOrAppendTag(s, reTwitterDesc, `<meta name="twitter:description" content="`+esc(desc)+`" />`)
+	s = replaceOrAppendTag(s, reTwitterImage, `<meta name="twitter:image" content="`+esc(ogImageURL)+`" />`)
 
 	ld, _ := json.Marshal(map[string]interface{}{
 		"@context":         "https://schema.org",
@@ -425,11 +448,7 @@ func renderArticleMarkdown(content string) string {
 }
 
 func injectStaticSEO(htmlBody []byte, meta [2]string, c *gin.Context) []byte {
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	pageURL := scheme + "://" + c.Request.Host + c.Request.URL.Path
+	pageURL := siteBaseURL(c) + c.Request.URL.Path
 
 	s := string(htmlBody)
 	s = reTitle.ReplaceAllString(s, "<title>"+html.EscapeString(meta[0])+"</title>")
@@ -437,6 +456,13 @@ func injectStaticSEO(htmlBody []byte, meta [2]string, c *gin.Context) []byte {
 	s = reOgTitle.ReplaceAllString(s, `<meta property="og:title" content="`+html.EscapeString(meta[0])+`" />`)
 	s = reOgDesc.ReplaceAllString(s, `<meta property="og:description" content="`+html.EscapeString(meta[1])+`" />`)
 	s = reOgURL.ReplaceAllString(s, `<meta property="og:url" content="`+html.EscapeString(pageURL)+`" />`)
+	s = replaceOrAppendTag(s, reCanonical, `<link rel="canonical" href="`+html.EscapeString(pageURL)+`" />`)
+	s = replaceOrAppendTag(s, reOgImageWidth, `<meta property="og:image:width" content="1200" />`)
+	s = replaceOrAppendTag(s, reOgImageHeight, `<meta property="og:image:height" content="630" />`)
+	s = replaceOrAppendTag(s, reOgLocale, `<meta property="og:locale" content="ru_RU" />`)
+	s = replaceOrAppendTag(s, reTwitterCard, `<meta name="twitter:card" content="summary_large_image" />`)
+	s = replaceOrAppendTag(s, reTwitterTitle, `<meta name="twitter:title" content="`+html.EscapeString(meta[0])+`" />`)
+	s = replaceOrAppendTag(s, reTwitterDesc, `<meta name="twitter:description" content="`+html.EscapeString(meta[1])+`" />`)
 
 	return []byte(s)
 }

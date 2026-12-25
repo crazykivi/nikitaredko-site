@@ -274,19 +274,31 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 
 ## PR 5 — SEO и документация
 
-- [ ] `index.html lang="en"` → `ru` (manifest `lang: 'ru'`, JSON-LD `inLanguage: 'ru'`).
-- [ ] Дефолтный `og:image` = `favicon.svg` (SVG не поддерживается соцсетями, не 1200×630). OG-генератор не используется
+- [x] `index.html lang="en"` → `ru` (manifest `lang: 'ru'`, JSON-LD `inLanguage: 'ru'`).
+      _Сделано: `index.html` — `lang="ru"`; тест `TestIndexHTMLSEOTags`._
+- [x] Дефолтный `og:image` = `favicon.svg` (SVG не поддерживается соцсетями, не 1200×630). OG-генератор не используется
       для главной/статических; нет `og:image:width/height`, `og:locale`, `twitter:card` в prerender.
-- [ ] Нет `<link rel="canonical">` в index.html и prerender.
-- [ ] robots.txt: `Allow: /api/cache/health` (служебный эндпоинт открыт краулерам); `Allow: /api/articles/` плодит JSON-дубли.
-- [ ] README: «100% TypeScript» (есть `public/theme-init.js`, `scripts/*.mjs`); «Node.js 20+» (Vite 8 требует 20.19+/22.12+,
+      _Сделано: статичный `public/og-default.png` 1200×630, в `index.html` и prerender-инъекциях добавлены
+      `og:image:width/height`, `og:locale=ru_RU`, `twitter:card` и twitter-теги; тесты
+      `TestDefaultOGImageAsset`, `TestStaticSEOCanonicalAndSocialMetadata`, `TestArticleSEOCanonicalAndSocialMetadata`._
+- [x] Нет `<link rel="canonical">` в index.html и prerender.
+      _Сделано: canonical в `index.html` и подмена/вставка в `injectStaticSEO`/`injectArticleSEO`; тесты
+      `TestStaticSEOReplacesExistingCanonical`, `TestArticleSEOCanonicalAndSocialMetadata`._
+- [x] robots.txt: `Allow: /api/cache/health` (служебный эндпоинт открыт краулерам); `Allow: /api/articles/` плодит JSON-дубли.
+      _Сделано: оба `Allow` убраны, `Disallow: /api/` сохранён (исключения только `/api/og/` и `/api/rss.xml`);
+      тест `TestRobotsTxtDoesNotExposeAPI`._
+- [x] README: «100% TypeScript» (есть `public/theme-init.js`, `scripts/*.mjs`); «Node.js 20+» (Vite 8 требует 20.19+/22.12+,
       `engines` не задан); `src/assets/` → реально `src/styles/`; «серверный рендеринг» → prerender-инъекция, не SSR;
       `npm install` → `npm ci`; **giscus «анонимные читатели могут только реагировать» — неверно** (реации требуют
       GitHub-логина) — и в README, и в комментарии `ArticleView.vue`.
-- [ ] `.env.example`: `ABOUT_DOCUMENT_ID=00000000-...` — непустой placeholder ломает fallback по заголовку → пусто/закомментировано;
+      _Сделано: README и комментарий `ArticleView.vue` исправлены, в `package.json` добавлен `engines.node`;
+      тесты `seoDocs.test.ts`._
+- [x] `.env.example`: `ABOUT_DOCUMENT_ID=00000000-...` — непустой placeholder ломает fallback по заголовку → пусто/закомментировано;
       `SITE_TITLE/SITE_DESCRIPTION` «используются в SEO-инъекциях» — реально только в RSS; комментарий про проверку
       уязвимых маршрутов в release — gin этого не делает; дрейф `IMAGE_MAX_WIDTH` между README и `backend/.env.example`;
       путь `/etc/nikitaredko-site/.env` бэкенд не читает.
+      _Сделано: `backend/.env.example` и пример в README приведены к реальному поведению (пустые ID закомментированы,
+      `IMAGE_MAX_WIDTH=1600`, `SITE_URL`, только RSS, честный комментарий про release и загрузку env); тест `seoDocs.test.ts`._
 
 ## PR 6 — CI/CD и инфраструктура
 
