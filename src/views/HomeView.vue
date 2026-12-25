@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 
-const phrases = [
-  'о коде и багах',
-  'о жизни и кофе',
-  'о проектах',
-  'о мыслях вслух',
-  'о всём подряд'
-]
+const phrases = ['о коде и багах', 'о жизни и кофе', 'о проектах', 'о мыслях вслух', 'о всём подряд']
 
 const currentPhrase = ref(0)
 const displayedText = ref('')
@@ -18,10 +12,10 @@ let typingTimer: ReturnType<typeof setTimeout> | undefined
 
 const typeEffect = () => {
   const fullText = phrases[currentPhrase.value]
-  
+
   if (!isDeleting.value) {
     displayedText.value = fullText.substring(0, displayedText.value.length + 1)
-    
+
     if (displayedText.value === fullText) {
       isDeleting.value = true
       typingSpeed.value = 2000
@@ -30,7 +24,7 @@ const typeEffect = () => {
     }
   } else {
     displayedText.value = fullText.substring(0, displayedText.value.length - 1)
-    
+
     if (displayedText.value === '') {
       isDeleting.value = false
       currentPhrase.value = (currentPhrase.value + 1) % phrases.length
@@ -39,7 +33,7 @@ const typeEffect = () => {
       typingSpeed.value = 50
     }
   }
-  
+
   typingTimer = setTimeout(typeEffect, typingSpeed.value)
 }
 
@@ -58,9 +52,7 @@ onUnmounted(() => {
   <div class="min-h-[calc(100vh-7.3rem)] flex items-center justify-center px-4 max-md:pt-16 max-md:pb-16 select-none">
     <div class="text-center space-y-8 max-w-4xl">
       <div class="space-y-4 min-h-[11.3rem] md:min-h-[9rem] home-text">
-        <p class="text-sm font-mono text-muted uppercase tracking-widest animate-fade-in">
-          Привет, я Никита
-        </p>
+        <p class="text-sm font-mono text-muted uppercase tracking-widest animate-fade-in">Привет, я Никита</p>
         <h1 class="text-5xl md:text-7xl min-w-0 font-bold tracking-tight">
           Пишу
           <span class="text-foreground/60">
@@ -69,13 +61,12 @@ onUnmounted(() => {
           <span class="animate-pulse">|</span>
         </h1>
       </div>
-      
+
       <p class="text-lg md:text-xl text-muted leading-relaxed max-w-2xl mx-auto animate-fade-in-delayed">
-        Здесь я делюсь опытом разработки, рассказываю о своих проектах,
-        размышляю о жизни и просто записываю мысли, чтобы не забыть.
-        Иногда получается полезно, иногда — просто интересно.
+        Здесь я делюсь опытом разработки, рассказываю о своих проектах, размышляю о жизни и просто записываю мысли,
+        чтобы не забыть. Иногда получается полезно, иногда — просто интересно.
       </p>
-      
+
       <div class="flex gap-4 justify-center pt-4 animate-fade-in-delayed-3">
         <router-link
           to="/articles"
@@ -92,11 +83,11 @@ onUnmounted(() => {
           </svg>
         </router-link>
       </div>
-      
+
       <div class="pt-8 text-xs text-muted/40 max-w-md mx-auto animate-fade-in-delayed-3">
         <p class="leading-relaxed">
-          Всё написанное здесь — мои личные мысли, опыт и правки от ИИ.
-          Не принимайте всё за истину — всегда проверяйте информацию самостоятельно.
+          Всё написанное здесь — мои личные мысли, опыт и правки от ИИ. Не принимайте всё за истину — всегда проверяйте
+          информацию самостоятельно.
         </p>
       </div>
     </div>

@@ -21,8 +21,8 @@ RUN go mod download
 COPY backend/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -o server .
 
-FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata
+FROM alpine:3.25
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 
 COPY --from=backend-builder /app/server .

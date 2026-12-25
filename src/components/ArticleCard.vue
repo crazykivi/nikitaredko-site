@@ -37,7 +37,10 @@ const visibleTags = computed(() => tags.value.slice(0, MAX_TAGS))
         </h3>
         <svg
           class="mt-2 h-4 w-4 shrink-0 text-border transition-all duration-300 group-hover:translate-x-1 group-hover:text-foreground"
-          fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
         >
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6" />
         </svg>
@@ -48,7 +51,11 @@ const visibleTags = computed(() => tags.value.slice(0, MAX_TAGS))
       />
       <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 font-mono text-[11px] text-muted">
         <span v-if="article.collectionName" class="inline-flex items-center gap-1.5 uppercase tracking-wider">
-          <span class="h-1.5 w-1.5 rounded-full" :style="{ backgroundColor: accent ?? 'currentColor' }" aria-hidden="true" />
+          <span
+            class="h-1.5 w-1.5 rounded-full"
+            :style="{ backgroundColor: accent ?? 'currentColor' }"
+            aria-hidden="true"
+          />
           {{ article.collectionName }}
         </span>
         <span aria-hidden="true">·</span>

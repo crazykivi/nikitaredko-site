@@ -1,58 +1,69 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, nextTick, ref, computed, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
-import { useHead } from "@unhead/vue";
-import DOMPurify from "dompurify";
-import type { Config as DOMPurifyConfig } from "dompurify";
-import Giscus from "@giscus/vue";
+import { onMounted, onUnmounted, nextTick, ref, computed, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useHead } from '@unhead/vue'
+import DOMPurify from 'dompurify'
+import type { Config as DOMPurifyConfig } from 'dompurify'
+import Giscus from '@giscus/vue'
 
-import { useArticleLoader } from "../composables/useArticleLoader";
-import { useArticleTOC } from "../composables/useArticleTOC";
-import { useCopyButtons } from "../composables/useCopyButtons";
-import { useImageLightbox } from "../composables/useImageLightbox";
-import { useTheme } from "../composables/useTheme";
-import { createMarkdownRenderer } from "../utils/markdownRenderer";
-import { buildArticleSeo } from "../utils/articleSeo";
+import { useArticleLoader } from '../composables/useArticleLoader'
+import { useArticleTOC } from '../composables/useArticleTOC'
+import { useCopyButtons } from '../composables/useCopyButtons'
+import { useImageLightbox } from '../composables/useImageLightbox'
+import { useTheme } from '../composables/useTheme'
+import { createMarkdownRenderer } from '../utils/markdownRenderer'
+import { buildArticleSeo } from '../utils/articleSeo'
 
-import ReadingProgressBar from "../components/ReadingProgressBar.vue";
-import FloatingTOC from "../components/FloatingTOC.vue";
-import ImageLightbox from "../components/ImageLightbox.vue";
+import ReadingProgressBar from '../components/ReadingProgressBar.vue'
+import FloatingTOC from '../components/FloatingTOC.vue'
+import ImageLightbox from '../components/ImageLightbox.vue'
 
-const route = useRoute();
-const router = useRouter();
-const { effectiveDark } = useTheme();
+const route = useRoute()
+const router = useRouter()
+const { effectiveDark } = useTheme()
 
-const md = createMarkdownRenderer();
+const md = createMarkdownRenderer()
 
 const purifyConfig: DOMPurifyConfig = {
   USE_PROFILES: { html: true, svg: true },
   FORBID_TAGS: [
-    "style", "form", "input", "button", "textarea", "select",
-    "script", "iframe", "object", "embed", "base", "link"
+    'style',
+    'form',
+    'input',
+    'button',
+    'textarea',
+    'select',
+    'script',
+    'iframe',
+    'object',
+    'embed',
+    'base',
+    'link',
   ],
   FORBID_ATTR: [
-    "onerror", "onload", "onclick", "onmouseover",
-    "onfocus", "onblur", "onkeyup", "onkeydown",
-    "onmouseenter", "onmouseleave", "onanimationstart"
+    'onerror',
+    'onload',
+    'onclick',
+    'onmouseover',
+    'onfocus',
+    'onblur',
+    'onkeyup',
+    'onkeydown',
+    'onmouseenter',
+    'onmouseleave',
+    'onanimationstart',
   ],
-  ADD_ATTR: ["allow", "allowfullscreen", "frameborder", "scrolling"],
-};
+  ADD_ATTR: ['allow', 'allowfullscreen', 'frameborder', 'scrolling'],
+}
 
-const {
-  article,
-  loading,
-  error,
-  prevArticle,
-  nextArticle,
-  loadArticle,
-} = useArticleLoader();
+const { article, loading, error, prevArticle, nextArticle, loadArticle } = useArticleLoader()
 
-const articleContent = computed(() => article.value?.content);
-const { tocItems } = useArticleTOC(articleContent);
+const articleContent = computed(() => article.value?.content)
+const { tocItems } = useArticleTOC(articleContent)
 
-const { copyToast, injectCopyButtons } = useCopyButtons();
+const { copyToast, injectCopyButtons } = useCopyButtons()
 
-const articleBodyRef = ref<HTMLElement | null>(null);
+const articleBodyRef = ref<HTMLElement | null>(null)
 const {
   isOpen: lightboxOpen,
   currentIndex: lightboxIndex,
@@ -60,75 +71,74 @@ const {
   close: closeLightbox,
   prev: prevImage,
   next: nextImage,
-} = useImageLightbox(articleBodyRef);
+} = useImageLightbox(articleBodyRef)
 
-const activeHeadingId = ref("");
+const activeHeadingId = ref('')
 
-const giscusTheme = computed(() => (effectiveDark.value ? "dark" : "light"));
+const giscusTheme = computed(() => (effectiveDark.value ? 'dark' : 'light'))
 
 const renderMarkdown = (content: string): string =>
-  (DOMPurify.sanitize(md.render(content), purifyConfig) as unknown) as string;
+  DOMPurify.sanitize(md.render(content), purifyConfig) as unknown as string
 
-useHead(() => buildArticleSeo(article.value));
+useHead(() => buildArticleSeo(article.value))
 
 const formatDate = (dateString: string) => {
-  return new Date(dateString).toLocaleDateString("ru-RU", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-};
+  return new Date(dateString).toLocaleDateString('ru-RU', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+}
 
 const goBack = () => {
-  const returnUrl = sessionStorage.getItem("return_url_articles");
-  router.push(returnUrl ?? "/articles");
-};
+  const returnUrl = sessionStorage.getItem('return_url_articles')
+  router.push(returnUrl ?? '/articles')
+}
 
-const goToCollection = (id: string) =>
-  router.push({ path: "/articles", query: { collection: id } });
+const goToCollection = (id: string) => router.push({ path: '/articles', query: { collection: id } })
 
-const goToArticle = (id: string) => router.push(`/articles/${id}`);
+const goToArticle = (id: string) => router.push(`/articles/${id}`)
 
 const updateActiveHeading = () => {
-  if (!tocItems.value.length) return;
-  let currentId = tocItems.value[0].id;
+  if (!tocItems.value.length) return
+  let currentId = tocItems.value[0].id
 
   for (const item of tocItems.value) {
-    const element = document.getElementById(item.id);
-    if (!element) continue;
+    const element = document.getElementById(item.id)
+    if (!element) continue
 
     if (element.getBoundingClientRect().top <= 140) {
-      currentId = item.id;
+      currentId = item.id
     } else {
-      break;
+      break
     }
   }
 
-  activeHeadingId.value = currentId;
-};
+  activeHeadingId.value = currentId
+}
 
 onMounted(async () => {
-  await loadArticle(route.params.id as string);
-  await nextTick();
+  await loadArticle(route.params.id as string)
+  await nextTick()
 
-  injectCopyButtons();
-  updateActiveHeading();
+  injectCopyButtons()
+  updateActiveHeading()
 
-  window.addEventListener("scroll", updateActiveHeading, {
+  window.addEventListener('scroll', updateActiveHeading, {
     passive: true,
-  });
-});
+  })
+})
 
 watch(article, async (current) => {
-  if (!current) return;
-  await nextTick();
-  injectCopyButtons();
-  updateActiveHeading();
-});
+  if (!current) return
+  await nextTick()
+  injectCopyButtons()
+  updateActiveHeading()
+})
 
 onUnmounted(() => {
-  window.removeEventListener("scroll", updateActiveHeading);
-});
+  window.removeEventListener('scroll', updateActiveHeading)
+})
 </script>
 
 <template>
@@ -139,12 +149,7 @@ onUnmounted(() => {
       class="mb-8 text-muted hover:text-foreground transition-colors flex items-center gap-2 back-btn"
     >
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="2"
-          d="M10 19l-7-7m0 0l7-7m-7 7h18"
-        />
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
       </svg>
       Назад к статьям
     </button>
@@ -166,9 +171,7 @@ onUnmounted(() => {
     </div>
 
     <div v-else-if="error" class="text-center py-20">
-      <p class="text-muted mt-2">
-        Не удалось загрузить данные. Попробуйте обновить страницу.
-      </p>
+      <p class="text-muted mt-2">Не удалось загрузить данные. Попробуйте обновить страницу.</p>
     </div>
 
     <article v-else-if="article" class="animate-fade-in max-w-6xl mx-auto">
@@ -199,12 +202,7 @@ onUnmounted(() => {
             stroke="currentColor"
             viewBox="0 0 24 24"
           >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 5l7 7-7 7"
-            />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
           </svg>
         </button>
         <div class="flex flex-wrap gap-2 mb-4">
@@ -224,9 +222,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div
-        class="prose prose-neutral dark:prose-invert max-w-none break-words article-content"
-      >
+      <div class="prose prose-neutral dark:prose-invert max-w-none break-words article-content">
         <div ref="articleBodyRef" v-html="renderMarkdown(article.content || '')"></div>
       </div>
 
@@ -283,19 +279,12 @@ onUnmounted(() => {
               stroke="currentColor"
               viewBox="0 0 24 24"
             >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M15 19l-7-7 7-7"
-              />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
             </svg>
           </div>
           <div class="flex-1 min-w-0">
             <div class="text-xs text-muted uppercase tracking-wider mb-1">Предыдущая</div>
-            <div
-              class="font-medium text-foreground truncate group-hover:translate-x-[-2px] transition-transform"
-            >
+            <div class="font-medium text-foreground truncate group-hover:translate-x-[-2px] transition-transform">
               {{ prevArticle.title }}
             </div>
             <div class="text-xs text-muted mt-1">
@@ -312,9 +301,7 @@ onUnmounted(() => {
         >
           <div class="flex-1 min-w-0">
             <div class="text-xs text-muted uppercase tracking-wider mb-1">Следующая</div>
-            <div
-              class="font-medium text-foreground truncate group-hover:translate-x-[2px] transition-transform"
-            >
+            <div class="font-medium text-foreground truncate group-hover:translate-x-[2px] transition-transform">
               {{ nextArticle.title }}
             </div>
             <div class="text-xs text-muted mt-1">
@@ -330,12 +317,7 @@ onUnmounted(() => {
               stroke="currentColor"
               viewBox="0 0 24 24"
             >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M9 5l7 7-7 7"
-              />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
             </svg>
           </div>
         </button>
@@ -347,11 +329,7 @@ onUnmounted(() => {
       <p class="text-muted">Возможно, она была удалена или перемещена</p>
     </div>
   </div>
-  <FloatingTOC
-    v-if="article && tocItems.length > 1"
-    :items="tocItems"
-    :active-id="activeHeadingId"
-  />
+  <FloatingTOC v-if="article && tocItems.length > 1" :items="tocItems" :active-id="activeHeadingId" />
   <ImageLightbox
     :open="lightboxOpen"
     :images="lightboxImages"
@@ -361,11 +339,7 @@ onUnmounted(() => {
     @next="nextImage"
   />
   <Transition name="toast">
-    <div
-      v-if="copyToast"
-      class="fixed top-12 inset-x-0 z-[9999] flex justify-center pointer-events-none"
-      role="status"
-    >
+    <div v-if="copyToast" class="fixed top-12 inset-x-0 z-[9999] flex justify-center pointer-events-none" role="status">
       <div
         class="flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-border bg-background/95 backdrop-blur-sm shadow-2xl text-sm text-foreground"
       >
@@ -383,13 +357,7 @@ onUnmounted(() => {
             d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
           />
         </svg>
-        <svg
-          v-else
-          class="w-4 h-4 text-red-500 shrink-0"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
+        <svg v-else class="w-4 h-4 text-red-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             stroke-linecap="round"
             stroke-linejoin="round"
@@ -397,11 +365,7 @@ onUnmounted(() => {
             d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
           />
         </svg>
-        {{
-          copyToast.type === "success"
-            ? "Копирование в буфер обмена прошло успешно!"
-            : "Не удалось скопировать код"
-        }}
+        {{ copyToast.type === 'success' ? 'Копирование в буфер обмена прошло успешно!' : 'Не удалось скопировать код' }}
       </div>
     </div>
   </Transition>

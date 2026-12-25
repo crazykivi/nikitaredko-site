@@ -54,9 +54,11 @@ const toastText = computed(() => {
     <div
       v-if="bannerState !== 'online'"
       class="fixed top-16 left-0 right-0 z-40 backdrop-blur-sm border-b select-none"
-      :class="bannerState === 'offline'
-        ? 'bg-amber-500/95 dark:bg-amber-600/95 border-amber-600/30'
-        : 'bg-rose-500/95 dark:bg-rose-600/95 border-rose-600/30'"
+      :class="
+        bannerState === 'offline'
+          ? 'bg-amber-500/95 dark:bg-amber-600/95 border-amber-600/30'
+          : 'bg-rose-500/95 dark:bg-rose-600/95 border-rose-600/30'
+      "
     >
       <div class="max-w-6xl mx-auto px-4 py-2 flex items-center justify-center gap-2 text-sm font-medium text-white">
         <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -79,12 +81,7 @@ const toastText = computed(() => {
     </div>
   </Transition>
   <Transition name="toast">
-    <div
-      v-if="showToast"
-      class="fixed top-24 right-4 z-[100] max-w-sm"
-      role="alert"
-      aria-live="polite"
-    >
+    <div v-if="showToast" class="fixed top-24 right-4 z-[100] max-w-sm" role="alert" aria-live="polite">
       <div
         class="flex items-center gap-3 px-4 py-3 rounded-lg shadow-lg border backdrop-blur-sm"
         :class="{
@@ -96,7 +93,9 @@ const toastText = computed(() => {
         <svg
           v-if="toastType !== 'online'"
           class="w-5 h-5 shrink-0"
-          fill="none" stroke="currentColor" viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          viewBox="0 0 24 24"
         >
           <path
             stroke-linecap="round"
@@ -105,11 +104,7 @@ const toastText = computed(() => {
             d="M18.364 5.636a9 9 0 11-12.728 0M12 9v4m0 4h.01"
           />
         </svg>
-        <svg
-          v-else
-          class="w-5 h-5 shrink-0"
-          fill="none" stroke="currentColor" viewBox="0 0 24 24"
-        >
+        <svg v-else class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
             stroke-linecap="round"
             stroke-linejoin="round"

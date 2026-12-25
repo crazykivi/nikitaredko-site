@@ -10,7 +10,7 @@ let inFlight: AbortController | null = null
 
 const HEALTH_URL = '/api/cache/health'
 const PING_INTERVAL = 30_000 // 30 секунд
-const PING_TIMEOUT = 5_000   // 5 секунд на ответ
+const PING_TIMEOUT = 5_000 // 5 секунд на ответ
 
 async function ping() {
   if (inFlight) inFlight.abort()

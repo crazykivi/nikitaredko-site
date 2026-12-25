@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+backend
+android
+public
+.github
+package-lock.json
+README.md
+PLAN.md
+src/**/__tests__
+src/**/*.test.ts
