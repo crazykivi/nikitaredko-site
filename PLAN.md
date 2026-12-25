@@ -302,23 +302,43 @@ singleflight в docs/collections/OG — всё это уже хорошо.
 
 ## PR 6 — CI/CD и инфраструктура
 
-- [ ] `alpine:3.20` → `3.25` (3.20 EOL с 01.04.2026; **3.21 EOL с 01.11.2026 — не перепрыгивать**).
-- [ ] Dependabot для Dockerfile (экосистема `docker`, без `ignore: semver-major` — мажорные бампы спасают от EOL).
-- [ ] Trivy: сканировать собранный образ + `exit-on-eol`. В `trivy-action@v0.36.0` нет input `exit-on-eol` → через
+- [x] `alpine:3.20` → `3.25` (3.20 EOL с 01.04.2026; **3.21 EOL с 01.11.2026 — не перепрыгивать**).
+      _Сделано: runtime-образ `alpine:3.25`; тест `infra.test.ts`._
+- [x] Dependabot для Dockerfile (экосистема `docker`, без `ignore: semver-major` — мажорные бампы спасают от EOL).
+      _Сделано: добавлена экосистема `docker` для `/`, все `version-update:semver-major` удалены; тест `infra.test.ts`._
+- [x] Trivy: сканировать собранный образ + `exit-on-eol`. В `trivy-action@v0.36.0` нет input `exit-on-eol` → через
       конфиг `.github/trivy.yaml` (`exit-on-eol: 1`). Новый job `image-scan` в `security-scan.yml` (workflow_call —
       образ начнёт проверяться на PR и перед продом). Пинь экшен по commit SHA (компрометация тегов trivy-action в марте
       2026 — **проверить через браузер перед действием**).
-- [ ] `.dockerignore` без `.env*` → `COPY . .` тащит локальный `backend/.env` в слои builder-кэша.
-- [ ] `.gitignore`: `.env` не покрывает `.env.test`/`.env.production` → `.env*` + `!.env.example`.
-- [ ] auto-tag: `contains(head_commit.author.name, 'dependabot')` подделываемо → `github.actor`; два быстрых мержа →
+      _Сделано: `.github/trivy.yaml`, job `image-scan` со сборкой образа и `trivy-config`, `trivy-action` пинован по SHA
+      `ed142fd…` (v0.36.0); тест `infra.test.ts`._
+- [x] `.dockerignore` без `.env*` → `COPY . .` тащит локальный `backend/.env` в слои builder-кэша.
+      _Сделано: добавлены `.env*` и `**/.env*` (плюс `coverage*`); тест `infra.test.ts`._
+- [x] `.gitignore`: `.env` не покрывает `.env.test`/`.env.production` → `.env*` + `!.env.example`.
+      _Сделано: `.env*` + `!.env.example`; тест `infra.test.ts`._
+- [x] auto-tag: `contains(head_commit.author.name, 'dependabot')` подделываемо → `github.actor`; два быстрых мержа →
       одинаковый тег → падение второго workflow (нет concurrency).
-- [ ] `test.yml` только на `pull_request` → push в main не тестируется; нет `go vet` в CI; ESLint/Prettier для фронта отсутствуют.
-- [ ] Prod-деплой без верификации: smoke-тесты только у test-окружения; `up -d` возвращает 0 при crash-loop →
+      _Сделано: `github.actor == 'dependabot[bot]'`, concurrency group `auto-tag-${{ github.ref }}` без отмены,
+      обновление тегов перед расчётом версии; тест `infra.test.ts`._
+- [x] `test.yml` только на `pull_request` → push в main не тестируется; нет `go vet` в CI; ESLint/Prettier для фронта отсутствуют.
+      _Сделано: `push: [main]` уже был и проверен тестом; в reusable workflow добавлены `go vet ./...`, `npm run lint`
+      и `npm run format:check`; настроены ESLint 9 и Prettier (`eslint.config.js`, `.prettierrc.json`,
+      `.prettierignore`); тест `infra.test.ts`._
+- [x] Prod-деплой без верификации: smoke-тесты только у test-окружения; `up -d` возвращает 0 при crash-loop →
       «Rollback on Failure» почти никогда не срабатывает; `PREV_IMAGE` в `/tmp`; rollback не возвращает предыдущий `.env`.
-- [ ] Dockerfile: нет `USER` (root) и `HEALTHCHECK`; compose без healthcheck и mem_limit.
-- [ ] Мелочи: actions пинованы тегами, не SHA; debug-APK fallback публикуется в релиз; dependabot глушит все major;
+      _Сделано: `docker compose up -d --wait` для test/prod/rollback, `Wait and Smoke Test Production`, `.prev-image`
+      и `.env.prev` в `/opt/nikitaredko` с восстановлением `.env`, условие rollback покрывает провал smoke-теста;
+      тест `infra.test.ts`._
+- [x] Dockerfile: нет `USER` (root) и `HEALTHCHECK`; compose без healthcheck и mem_limit.
+      _Сделано: `USER appuser` и `HEALTHCHECK` уже были; в compose добавлены healthcheck на `/api/cache/health`,
+      `mem_limit: 512m` и `ENV_FILE`; тест `infra.test.ts`._
+- [x] Мелочи: actions пинованы тегами, не SHA; debug-APK fallback публикуется в релиз; dependabot глушит все major;
       полный импорт `highlight.js` (+~1 МБ) → `lib/core` + нужные языки; `@types/dompurify` — deprecated stub;
       `package.json` name `my-site`/version `0.0.0`; закомментированный `<style scoped>` после `</html>`.
+      _Сделано: все внешние actions во workflows пинованы 40-символьными SHA; debug-APK fallback удалён (сборка падает
+      без signing secrets); major-игноры dependabot убраны; `highlight.js/lib/core` + явная регистрация языков;
+      `@types/dompurify` удалён; `name: nikitaredko-site`, `version: 1.2.82` в `package.json`/lock; мёртвый
+      `<style scoped>` удалён из `index.html`; тест `infra.test.ts`._
 
 ---
 
