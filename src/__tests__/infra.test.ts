@@ -23,6 +23,7 @@ describe('CI/CD and infrastructure hardening', () => {
         expect(dockerfile).not.toMatch(/^FROM alpine:3\.(20|21|22|23|24)$/m)
         expect(dockerfile).toMatch(/^USER appuser$/m)
         expect(dockerfile).toMatch(/^HEALTHCHECK /m)
+        expect(dockerfile).toMatch(/apk upgrade --no-cache/)
     })
 
     it('keeps .dockerignore and .gitignore safe for all local env files', () => {
