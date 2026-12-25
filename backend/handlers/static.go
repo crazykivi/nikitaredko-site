@@ -122,12 +122,8 @@ func ValidateSEOTemplate(htmlContent []byte) {
 }
 
 func (h *ArticleHandler) injectArticleSEO(htmlBody []byte, a *Article, c *gin.Context) []byte {
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	host := c.Request.Host
-	pageURL := scheme + "://" + host + "/articles/" + a.ID
+	baseURL := siteBaseURL(c)
+	pageURL := baseURL + "/articles/" + a.ID
 
 	title := a.Title + " | Nikita Redko"
 	desc := strings.TrimSpace(strings.ReplaceAll(a.Excerpt, "\n", " "))
@@ -143,7 +139,7 @@ func (h *ArticleHandler) injectArticleSEO(htmlBody []byte, a *Article, c *gin.Co
 	s = reOgDesc.ReplaceAllString(s, `<meta property="og:description" content="`+esc(desc)+`" />`)
 	s = reOgURL.ReplaceAllString(s, `<meta property="og:url" content="`+esc(pageURL)+`" />`)
 	s = reOgType.ReplaceAllString(s, `<meta property="og:type" content="article" />`)
-	ogImageURL := scheme + "://" + host + "/api/og/" + a.ID
+	ogImageURL := baseURL + "/api/og/" + a.ID
 	s = reOgImage.ReplaceAllString(s, `<meta property="og:image" content="`+esc(ogImageURL)+`" />`)
 	s = replaceOrAppendTag(s, reCanonical, `<link rel="canonical" href="`+esc(pageURL)+`" />`)
 	s = replaceOrAppendTag(s, reOgImageWidth, `<meta property="og:image:width" content="1200" />`)
@@ -452,11 +448,7 @@ func renderArticleMarkdown(content string) string {
 }
 
 func injectStaticSEO(htmlBody []byte, meta [2]string, c *gin.Context) []byte {
-	scheme := "http"
-	if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-		scheme = "https"
-	}
-	pageURL := scheme + "://" + c.Request.Host + c.Request.URL.Path
+	pageURL := siteBaseURL(c) + c.Request.URL.Path
 
 	s := string(htmlBody)
 	s = reTitle.ReplaceAllString(s, "<title>"+html.EscapeString(meta[0])+"</title>")
