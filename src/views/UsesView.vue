@@ -33,9 +33,7 @@ onMounted(async () => {
 
 useHead({
   title: 'Uses | Nikita Redko',
-  meta: [
-    { name: 'description', content: 'Моё рабочее место: железо, софт и инструменты.' },
-  ],
+  meta: [{ name: 'description', content: 'Моё рабочее место: железо, софт и инструменты.' }],
 })
 </script>
 
@@ -55,8 +53,8 @@ useHead({
       <div v-else-if="error" class="text-center py-20">
         <p class="text-muted mt-2">Не удалось загрузить данные. Попробуйте обновить страницу.</p>
         <p class="text-muted/60 text-xs mt-4">
-          Возможно, что в Outline ещё не создан документ с заголовком «Uses»
-          или не прописан <code class="font-mono bg-muted/30 px-1 py-0.5 rounded">USES_DOCUMENT_ID</code> в .env
+          Возможно, что в Outline ещё не создан документ с заголовком «Uses» или не прописан
+          <code class="font-mono bg-muted/30 px-1 py-0.5 rounded">USES_DOCUMENT_ID</code> в .env
         </p>
       </div>
       <div v-else-if="categories.length === 0" class="text-center py-20">
@@ -72,12 +70,16 @@ useHead({
             </svg>
             <span class="text-foreground">Uses</span>
           </div>
-          <h1 class="text-5xl md:text-6xl font-bold tracking-tight mb-4">
-            Что я использую
-          </h1>
+          <h1 class="text-5xl md:text-6xl font-bold tracking-tight mb-4">Что я использую</h1>
           <p class="text-lg text-muted max-w-2xl leading-relaxed about-me-text">
-            Список железа, софта и инструментов, которые помогают мне кодить каждый день.
-            Вдохновлено <a href="https://uses.tech/" target="_blank" rel="noopener noreferrer" class="underline hover:text-foreground transition-colors">uses.tech</a>.
+            Список железа, софта и инструментов, которые помогают мне кодить каждый день. Вдохновлено
+            <a
+              href="https://uses.tech/"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="underline hover:text-foreground transition-colors"
+              >uses.tech</a
+            >.
           </p>
           <p v-if="lastUpdated" class="text-sm text-muted/60 mt-4">
             Последнее обновление: {{ formatDate(lastUpdated) }}
@@ -91,9 +93,16 @@ useHead({
             :style="{ animationDelay: `${idx * 100}ms` }"
           >
             <div class="flex items-start gap-4 mb-6">
-              <div class="shrink-0 w-12 h-12 rounded-xl bg-muted/10 border border-border flex items-center justify-center">
+              <div
+                class="shrink-0 w-12 h-12 rounded-xl bg-muted/10 border border-border flex items-center justify-center"
+              >
                 <svg class="w-6 h-6 text-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.5"
+                    d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
+                  />
                 </svg>
               </div>
               <div class="flex-1 min-w-0">
@@ -112,7 +121,7 @@ useHead({
                   'group block p-4 rounded-xl border border-border bg-background transition-all duration-200',
                   safeExternalUrl(item.url)
                     ? 'hover:border-foreground/30 hover:bg-muted/5 cursor-pointer'
-                    : 'cursor-default'
+                    : 'cursor-default',
                 ]"
               >
                 <div class="flex items-start justify-between gap-2 mb-1">
@@ -125,7 +134,12 @@ useHead({
                       stroke="currentColor"
                       viewBox="0 0 24 24"
                     >
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                      />
                     </svg>
                   </h3>
                 </div>

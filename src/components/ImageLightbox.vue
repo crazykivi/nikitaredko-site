@@ -150,9 +150,7 @@ function onTouchEnd(e: TouchEvent): void {
       >
         <!-- Верхняя панель: счётчик и кнопка закрытия -->
         <div class="lightbox-topbar">
-          <span class="lightbox-counter">
-            {{ index + 1 }} / {{ images.length }}
-          </span>
+          <span class="lightbox-counter"> {{ index + 1 }} / {{ images.length }} </span>
           <button
             type="button"
             class="lightbox-close"
@@ -161,12 +159,7 @@ function onTouchEnd(e: TouchEvent): void {
             @click="emit('close')"
           >
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
@@ -199,9 +192,7 @@ function onTouchEnd(e: TouchEvent): void {
           <div v-if="status === 'loading'" class="lightbox-spinner" role="status" aria-label="Загрузка">
             <span class="lightbox-spinner-ring"></span>
           </div>
-          <div v-else-if="status === 'error'" class="lightbox-error">
-            Не удалось загрузить изображение
-          </div>
+          <div v-else-if="status === 'error'" class="lightbox-error">Не удалось загрузить изображение</div>
         </div>
 
         <!-- Стрелка вправо -->

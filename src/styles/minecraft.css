@@ -1,17 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
 
 .charcoal {
-    --mc-panel: rgba(0, 0, 0, 0.72);
-    --mc-stone: #6f6f6f;
-    --mc-stone-hi: #9d9d9d;
-    --mc-stone-lo: #3a3a3a;
-    --mc-yellow: #ffff55;
-    --mc-green: #55ff55;
-    --mc-gold: #ffaa00;
-    --mc-link: #55ffff;
-    font-size: 12px;
-    --mc-container: 96rem;
-    --mc-font-family: 'Press Start 2P', 'JetBrains Mono', monospace;
+  --mc-panel: rgba(0, 0, 0, 0.72);
+  --mc-stone: #6f6f6f;
+  --mc-stone-hi: #9d9d9d;
+  --mc-stone-lo: #3a3a3a;
+  --mc-yellow: #ffff55;
+  --mc-green: #55ff55;
+  --mc-gold: #ffaa00;
+  --mc-link: #55ffff;
+  font-size: 12px;
+  --mc-container: 96rem;
+  --mc-font-family: 'Press Start 2P', 'JetBrains Mono', monospace;
 }
 
 .charcoal body,
@@ -19,16 +19,16 @@
 .charcoal input,
 .charcoal textarea,
 .charcoal kbd {
-    font-family: var(--mc-font-family);
-    color: rgb(var(--foreground));
-    line-height: 1.7;
+  font-family: var(--mc-font-family);
+  color: rgb(var(--foreground));
+  line-height: 1.7;
 }
 
 .charcoal body {
-    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.75);
-    background-color: #241c13;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.75);
+  background-color: #241c13;
 
-    background-image:
+  background-image:
         /* linear-gradient(
       to right,
       rgba(255, 220, 150, 0.25) 1px,
@@ -40,171 +40,176 @@
       rgba(255, 220, 150, 0.25) 1px,
       transparent 1px
     ), */
-        linear-gradient(var(--mc-scrim), var(--mc-scrim)),
-        url('/dirt.svg');
+    linear-gradient(var(--mc-scrim), var(--mc-scrim)), url('/dirt.svg');
 
-    background-size:
-        auto,
-        192px 192px;
-    background-repeat:
-        no-repeat,
-        repeat;
-    background-repeat: repeat;
-    position: relative;
-    overflow-x: hidden;
+  background-size:
+    auto,
+    192px 192px;
+  background-repeat: no-repeat, repeat;
+  background-repeat: repeat;
+  position: relative;
+  overflow-x: hidden;
 }
 
 .charcoal .min-h-screen.bg-background {
-    background-color: transparent !important;
-    background-image: none !important;
+  background-color: transparent !important;
+  background-image: none !important;
 }
 
 .charcoal *,
 .charcoal *::before,
 .charcoal *::after {
-    border-radius: 0 !important;
-    transition: none !important;
+  border-radius: 0 !important;
+  transition: none !important;
 }
 
 .charcoal [class*='backdrop-blur'] {
-    backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 .charcoal button,
 .charcoal [role='button'] {
-    background-color: var(--mc-stone);
-    border: 2px solid #000;
-    box-shadow: inset 2px 2px 0 var(--mc-stone-hi), inset -2px -2px 0 var(--mc-stone-lo);
-    color: var(--foreground);
-    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+  background-color: var(--mc-stone);
+  border: 2px solid #000;
+  box-shadow:
+    inset 2px 2px 0 var(--mc-stone-hi),
+    inset -2px -2px 0 var(--mc-stone-lo);
+  color: var(--foreground);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
 }
 
 .charcoal button:hover:not(:disabled),
 .charcoal [role='button']:hover:not(:disabled) {
-    background-color: #7e7e7e;
-    color: var(--mc-yellow);
+  background-color: #7e7e7e;
+  color: var(--mc-yellow);
 }
 
 .charcoal button:active:not(:disabled),
 .charcoal [role='button']:active:not(:disabled) {
-    box-shadow: inset 2px 2px 0 var(--mc-stone-lo), inset -2px -2px 0 var(--mc-stone-hi);
+  box-shadow:
+    inset 2px 2px 0 var(--mc-stone-lo),
+    inset -2px -2px 0 var(--mc-stone-hi);
 }
 
 .charcoal button:disabled {
-    opacity: 0.6;
-    color: #a0a0a0;
+  opacity: 0.6;
+  color: #a0a0a0;
 }
 
 .charcoal header,
 .charcoal footer,
 .charcoal [role='dialog'],
 .charcoal .modal-panel {
-    background-color: var(--mc-panel);
-    border-color: #000;
-    box-shadow: inset 2px 2px 0 rgba(255, 255, 255, 0.12), inset -2px -2px 0 rgba(0, 0, 0, 0.5);
+  background-color: var(--mc-panel);
+  border-color: #000;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.12),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.5);
 }
 
 .charcoal input,
 .charcoal textarea {
-    background-color: #000;
-    border: 2px solid #a0a0a0;
-    box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.6);
-    color: rgb(var(--foreground));
+  background-color: #000;
+  border: 2px solid #a0a0a0;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.6);
+  color: rgb(var(--foreground));
 }
 
 .charcoal input::placeholder {
-    color: #7c7c7c;
+  color: #7c7c7c;
 }
 
 .charcoal kbd {
-    background-color: #8b8b8b;
-    border: 2px solid;
-    border-color: #373737 #ffffff #ffffff #373737;
-    color: #1b1b1b;
-    text-shadow: none;
+  background-color: #8b8b8b;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  color: #1b1b1b;
+  text-shadow: none;
 }
 
 .charcoal h1,
 .charcoal h2 {
-    color: var(--mc-yellow);
+  color: var(--mc-yellow);
 }
 
 .charcoal .prose a {
-    color: var(--mc-link);
-    text-decoration: underline;
+  color: var(--mc-link);
+  text-decoration: underline;
 }
 
 .charcoal .prose pre code.hljs {
-    background: #000;
-    border: 2px solid #3f3f3f;
-    color: var(--mc-green);
+  background: #000;
+  border: 2px solid #3f3f3f;
+  color: var(--mc-green);
 }
 
 .charcoal .prose .code-header {
-    background: #313131;
-    border-color: #000;
+  background: #313131;
+  border-color: #000;
 }
 
 .charcoal .prose p code,
 .charcoal .prose li code {
-    background: #000;
-    color: var(--mc-gold);
+  background: #000;
+  color: var(--mc-gold);
 }
 
 .charcoal {
-    --mc-scrim: rgba(0, 0, 0, 0.15);
+  --mc-scrim: rgba(0, 0, 0, 0.15);
 }
 
 .charcoal ::-webkit-scrollbar {
-    width: 12px;
-    height: 12px;
+  width: 12px;
+  height: 12px;
 }
 
 .charcoal ::-webkit-scrollbar-track {
-    background: #262626;
+  background: #262626;
 }
 
 .charcoal ::-webkit-scrollbar-thumb {
-    background: var(--mc-stone);
-    border: 2px solid #000;
-    box-shadow: inset 2px 2px 0 var(--mc-stone-hi), inset -2px -2px 0 var(--mc-stone-lo);
+  background: var(--mc-stone);
+  border: 2px solid #000;
+  box-shadow:
+    inset 2px 2px 0 var(--mc-stone-hi),
+    inset -2px -2px 0 var(--mc-stone-lo);
 }
 
 .charcoal ::selection {
-    background: var(--mc-green);
-    color: #000;
-    text-shadow: none;
+  background: var(--mc-green);
+  color: #000;
+  text-shadow: none;
 }
 
 .charcoal :focus-visible {
-    outline: 2px solid var(--mc-green);
-    outline-offset: 2px;
+  outline: 2px solid var(--mc-green);
+  outline-offset: 2px;
 }
 
 .charcoal .prose img,
 .charcoal .article-content img,
 .charcoal figure img {
-    image-rendering: auto;
+  image-rendering: auto;
 }
 
 .charcoal .mc-xp-track {
-    background: #0b3d0b !important;
-    height: 20px;
-    z-index: 100;
+  background: #0b3d0b !important;
+  height: 20px;
+  z-index: 100;
 }
 
 .charcoal .mc-xp-fill {
-    background: linear-gradient(#7dff7d, #2f9e2f) !important;
-    box-shadow: 0 0 0 2px #000;
+  background: linear-gradient(#7dff7d, #2f9e2f) !important;
+  box-shadow: 0 0 0 2px #000;
 }
 
 .mc-transition {
-    position: fixed;
-    inset: 0;
-    z-index: 99999;
-    display: grid;
-    pointer-events: none;
-    overflow: hidden;
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: grid;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .mc-transition-cell {
@@ -225,133 +230,133 @@
 }
 
 @keyframes mc-cell-in {
-    from {
-        transform: scale(0);
-        opacity: 0;
-    }
+  from {
+    transform: scale(0);
+    opacity: 0;
+  }
 
-    to {
-        transform: scale(1);
-        opacity: 1;
-    }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 @keyframes mc-cell-out {
-    from {
-        transform: scale(1);
-        opacity: 1;
-    }
+  from {
+    transform: scale(1);
+    opacity: 1;
+  }
 
-    to {
-        transform: scale(0);
-        opacity: 0;
-    }
+  to {
+    transform: scale(0);
+    opacity: 0;
+  }
 }
 
 .charcoal .header {
-    max-width: var(--mc-container);
+  max-width: var(--mc-container);
 }
 
 .charcoal .category-left {
-    width: 23rem;
+  width: 23rem;
 }
 
 .charcoal .article-opened,
 .charcoal .about-full {
-    max-width: 104rem;
+  max-width: 104rem;
 }
 
 .charcoal .sidebar-themes {
-    width: 26rem;
+  width: 26rem;
 }
 
 .charcoal .sidebar-opened {
-    max-width: 30rem;
+  max-width: 30rem;
 }
 
 .charcoal .about-text {
-    padding: 24px;
+  padding: 24px;
 }
 
 .charcoal .about-me-text {
-    max-width: 100%;
+  max-width: 100%;
 }
 
 .charcoal button[data-cmd-id]:hover:not(:disabled) {
-    background-color: rgb(var(--foreground) / 0.06);
-    color: rgb(var(--foreground));
+  background-color: rgb(var(--foreground) / 0.06);
+  color: rgb(var(--foreground));
 }
 
 .charcoal button[data-selected='true'],
 .charcoal button[data-selected='true']:hover:not(:disabled),
 .charcoal button[data-selected='true']:active:not(:disabled) {
-    background-color: rgb(var(--foreground) / 0.14);
-    color: var(--mc-yellow);
+  background-color: rgb(var(--foreground) / 0.14);
+  color: var(--mc-yellow);
 }
 
-.charcoal button[data-selected='true']>span[aria-hidden='true'] {
-    background-color: var(--mc-green);
+.charcoal button[data-selected='true'] > span[aria-hidden='true'] {
+  background-color: var(--mc-green);
 }
 
 .charcoal .font-mono {
-    font-family: var(--mc-font-family);
+  font-family: var(--mc-font-family);
 }
 
 .charcoal a:hover:not(:disabled) {
-    color: var(--mc-yellow);
+  color: var(--mc-yellow);
 }
 
 .charcoal .modal-control-panel {
-    max-width: 45rem;
+  max-width: 45rem;
 }
 
 .charcoal .button-category-opener {
-    height: 32px;
-    width: 32px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  height: 32px;
+  width: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .charcoal .home-text {
-    min-height: 12rem;
+  min-height: 12rem;
 }
 
 .charcoal .back-btn {
-    padding: 0.4rem;
+  padding: 0.4rem;
 }
 
 .charcoal .category-padding {
-    padding: 0;
+  padding: 0;
 }
 
 .charcoal .category-btn {
-    height: 34px;
-    width: 48px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
+  height: 34px;
+  width: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 
 .charcoal .sidebar-counter {
-    background: none;
-    color: var(--foreground);
+  background: none;
+  color: var(--foreground);
 }
 
 .charcoal .prose .code-block-wrapper {
-    position: relative;
-    /* margin: 2em 0 2.75em; */
-    margin: none;
-    border: 2px solid #000;
-    overflow: visible;
-    background-color: #c19a5f;
-    background-image: url('/oak_sign.svg');
-    background-size: 48px 48px;
-    image-rendering: pixelated;
-    box-shadow:
-        inset 2px 2px 0 rgb(255 255 255 / 0.18),
-        inset -2px -2px 0 rgb(0 0 0 / 0.28);
+  position: relative;
+  /* margin: 2em 0 2.75em; */
+  margin: none;
+  border: 2px solid #000;
+  overflow: visible;
+  background-color: #c19a5f;
+  background-image: url('/oak_sign.svg');
+  background-size: 48px 48px;
+  image-rendering: pixelated;
+  box-shadow:
+    inset 2px 2px 0 rgb(255 255 255 / 0.18),
+    inset -2px -2px 0 rgb(0 0 0 / 0.28);
 }
 
 /* .charcoal .prose .code-block-wrapper::after {
@@ -373,440 +378,440 @@
 } */
 
 .charcoal .prose .code-header {
-    background: transparent !important;
-    border-bottom: 2px solid rgb(0 0 0 / 0.35);
+  background: transparent !important;
+  border-bottom: 2px solid rgb(0 0 0 / 0.35);
 }
 
 .charcoal .prose .code-header span {
-    color: #241a0e;
+  color: #241a0e;
 }
 
 .charcoal .prose .code-header button.copy-code-btn {
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    color: #241a0e;
-    text-shadow: none;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #241a0e;
+  text-shadow: none;
 }
 
 .charcoal .prose .code-header button.copy-code-btn:hover:not(:disabled) {
-    background: rgb(0 0 0 / 0.15);
-    color: #000;
+  background: rgb(0 0 0 / 0.15);
+  color: #000;
 }
 
 .charcoal .prose .code-block-wrapper pre code.hljs {
-    background: transparent;
-    border: none;
-    color: #1b1207;
-    text-shadow: none;
-    font-family: var(--mc-font-family);
-    font-size: 10px;
-    line-height: 2;
+  background: transparent;
+  border: none;
+  color: #1b1207;
+  text-shadow: none;
+  font-family: var(--mc-font-family);
+  font-size: 10px;
+  line-height: 2;
 }
 
 .charcoal .prose .code-block-wrapper .hljs-comment,
 .charcoal .prose .code-block-wrapper .hljs-quote {
-    color: #6f5636;
-    font-style: italic;
+  color: #6f5636;
+  font-style: italic;
 }
 
 .charcoal .prose .code-block-wrapper .hljs-keyword,
 .charcoal .prose .code-block-wrapper .hljs-selector-tag,
 .charcoal .prose .code-block-wrapper .hljs-title,
 .charcoal .prose .code-block-wrapper .hljs-section {
-    color: #000;
-    font-weight: 700;
+  color: #000;
+  font-weight: 700;
 }
 
 .charcoal .prose .code-block-wrapper .hljs-string,
 .charcoal .prose .code-block-wrapper .hljs-attr,
 .charcoal .prose .code-block-wrapper .hljs-number,
 .charcoal .prose .code-block-wrapper .hljs-literal {
-    color: #3b2a12;
+  color: #3b2a12;
 }
 
 .charcoal .esc-badge,
 .charcoal .esc-badge:hover:not(:disabled),
 .charcoal .esc-badge:active:not(:disabled) {
-    background-color: #8b8b8b;
-    border: 2px solid;
-    border-color: #373737 #ffffff #ffffff #373737;
-    color: #1b1b1b;
-    text-shadow: none;
-    box-shadow: none;
+  background-color: #8b8b8b;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  color: #1b1b1b;
+  text-shadow: none;
+  box-shadow: none;
 }
 
 @media (max-width: 640px) {
-    .charcoal header nav {
-        padding-left: 0.5rem;
-        padding-right: 0.5rem;
-        gap: 0.5rem;
-    }
+  .charcoal header nav {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    gap: 0.5rem;
+  }
 
-    .charcoal .header-logo {
-        font-size: 10px;
-        line-height: 1.2;
-        white-space: nowrap;
-    }
+  .charcoal .header-logo {
+    font-size: 10px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
 
-    .charcoal .header-actions {
-        gap: 6px;
-        flex-wrap: nowrap;
-    }
+  .charcoal .header-actions {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
 
-    .charcoal .header-link {
-        font-size: 8px;
-        white-space: nowrap;
-    }
+  .charcoal .header-link {
+    font-size: 8px;
+    white-space: nowrap;
+  }
 
-    .charcoal .article-meta {
-        flex-wrap: wrap;
-        gap: 4px 10px;
-        font-size: 8px;
-    }
+  .charcoal .article-meta {
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 8px;
+  }
 
-    .charcoal .article-meta>* {
-        white-space: nowrap;
-    }
+  .charcoal .article-meta > * {
+    white-space: nowrap;
+  }
 }
 
 .charcoal .minecraft-icon {
-    padding: 0;
-    border: none !important;
-    background: green !important;
+  padding: 0;
+  border: none !important;
+  background: green !important;
 }
 
 .mc-show-in-charcoal {
-    display: none;
+  display: none;
 }
 
 .charcoal .mc-show-in-charcoal {
-    display: block;
+  display: block;
 }
 
 .charcoal .mc-hide-in-charcoal {
-    display: none;
+  display: none;
 }
 
 .mc-clouds-container {
-    display: none;
+  display: none;
 }
 
 .charcoal .mc-header {
-    background: linear-gradient(180deg, #6e9ff2 0%, #8fbaff 55%, #bcd7ff 100%);
-    border-bottom: none;
-    box-shadow: none;
+  background: linear-gradient(180deg, #6e9ff2 0%, #8fbaff 55%, #bcd7ff 100%);
+  border-bottom: none;
+  box-shadow: none;
 }
 
 .charcoal .mc-header::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -16px;
-    height: 16px;
-    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'><rect width='16' height='5' fill='%2369a03f'/><rect x='0' y='5' width='2' height='2' fill='%2369a03f'/><rect x='5' y='5' width='3' height='1' fill='%2369a03f'/><rect x='11' y='5' width='2' height='2' fill='%2369a03f'/><rect x='2' y='1' width='3' height='1' fill='%237cb850'/><rect x='9' y='2' width='4' height='1' fill='%23588a34'/></svg>");
-    background-repeat: repeat-x;
-    background-size: 16px 16px;
-    image-rendering: pixelated;
-    pointer-events: none;
-    z-index: 5;
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -16px;
+  height: 16px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' shape-rendering='crispEdges'><rect width='16' height='5' fill='%2369a03f'/><rect x='0' y='5' width='2' height='2' fill='%2369a03f'/><rect x='5' y='5' width='3' height='1' fill='%2369a03f'/><rect x='11' y='5' width='2' height='2' fill='%2369a03f'/><rect x='2' y='1' width='3' height='1' fill='%237cb850'/><rect x='9' y='2' width='4' height='1' fill='%23588a34'/></svg>");
+  background-repeat: repeat-x;
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+  pointer-events: none;
+  z-index: 5;
 }
 
 .charcoal .mc-clouds-container {
-    display: block;
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-    z-index: 0;
-    color: rgba(255, 255, 255, 0.45);
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .charcoal .mc-cloud {
-    position: absolute;
-    shape-rendering: crispEdges;
+  position: absolute;
+  shape-rendering: crispEdges;
 }
 
 .charcoal .mc-cloud-1 {
-    top: 12%;
-    width: 96px;
-    height: 28px;
-    animation: mc-float 80s linear infinite;
+  top: 12%;
+  width: 96px;
+  height: 28px;
+  animation: mc-float 80s linear infinite;
 }
 
 .charcoal .mc-cloud-2 {
-    top: 30%;
-    width: 128px;
-    height: 36px;
-    animation: mc-float 150s linear infinite;
-    animation-delay: -100s;
-    opacity: 0.8;
+  top: 30%;
+  width: 128px;
+  height: 36px;
+  animation: mc-float 150s linear infinite;
+  animation-delay: -100s;
+  opacity: 0.8;
 }
 
 .charcoal .mc-cloud-3 {
-    top: 28%;
-    width: 72px;
-    height: 20px;
-    animation: mc-float 105s linear infinite;
-    animation-delay: -45s;
-    opacity: 0.6;
+  top: 28%;
+  width: 72px;
+  height: 20px;
+  animation: mc-float 105s linear infinite;
+  animation-delay: -45s;
+  opacity: 0.6;
 }
 
 @keyframes mc-float {
-    from {
-        transform: translateX(-160px);
-    }
+  from {
+    transform: translateX(-160px);
+  }
 
-    to {
-        transform: translateX(calc(100vw + 160px));
-    }
+  to {
+    transform: translateX(calc(100vw + 160px));
+  }
 }
 
 .charcoal .mc-logo {
-    background: none;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    color: #ffff55 !important;
-    text-shadow: 2px 2px 0 #3f3f3f;
-    font-family: var(--mc-font-family);
-    font-size: 14px;
-    line-height: 1;
-    transition: none !important;
-    opacity: 1 !important;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  color: #ffff55 !important;
+  text-shadow: 2px 2px 0 #3f3f3f;
+  font-family: var(--mc-font-family);
+  font-size: 14px;
+  line-height: 1;
+  transition: none !important;
+  opacity: 1 !important;
 }
 
 .charcoal .mc-logo:hover {
-    color: #ffffa0 !important;
+  color: #ffffa0 !important;
 }
 
 .charcoal .mc-hotbar {
-    gap: 6px;
-    padding: 6px;
+  gap: 6px;
+  padding: 6px;
 }
 
 .charcoal .mc-slot {
-    position: relative;
-    width: 40px;
-    height: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    background: #8b8b8b;
-    border: 2px solid;
-    border-color: #373737 #ffffff #ffffff #373737;
-    box-shadow: 0 0 0 2px #000;
-    color: var(--foreground);
-    text-shadow: none;
-    transition: none !important;
+  position: relative;
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #8b8b8b;
+  border: 2px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  box-shadow: 0 0 0 2px #000;
+  color: var(--foreground);
+  text-shadow: none;
+  transition: none !important;
 }
 
 .charcoal .mc-slot:hover {
-    background: #a5a5a5;
-    color: var(--foreground);
+  background: #a5a5a5;
+  color: var(--foreground);
 }
 
 .charcoal .mc-slot:active {
-    border-color: #ffffff #373737 #373737 #ffffff;
+  border-color: #ffffff #373737 #373737 #ffffff;
 }
 
 .charcoal a.mc-slot.router-link-exact-active {
-    outline: 2px solid #e8e8e8;
-    outline-offset: 2px;
+  outline: 2px solid #e8e8e8;
+  outline-offset: 2px;
 }
 
 .charcoal .mc-tip {
-    position: absolute;
-    top: calc(100% + 10px);
-    left: 50%;
-    transform: translateX(-50%);
-    background: rgba(16, 0, 16, 0.95);
-    border: 2px solid #5521b5;
-    padding: 5px 8px;
-    font-family: var(--mc-font-family);
-    font-size: 8px;
-    line-height: 1;
-    color: #ffffff;
-    text-shadow: 1px 1px 0 #3f3f3f;
-    white-space: nowrap;
-    pointer-events: none;
-    opacity: 0;
-    z-index: 60;
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(16, 0, 16, 0.95);
+  border: 2px solid #5521b5;
+  padding: 5px 8px;
+  font-family: var(--mc-font-family);
+  font-size: 8px;
+  line-height: 1;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 #3f3f3f;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 60;
 }
 
 .charcoal .mc-slot:hover .mc-tip,
 .charcoal .mc-slot:focus-visible .mc-tip {
-    opacity: 1;
+  opacity: 1;
 }
 
 @media (max-width: 640px) {
-    .charcoal .mc-slot {
-        width: 34px;
-        height: 34px;
-    }
+  .charcoal .mc-slot {
+    width: 34px;
+    height: 34px;
+  }
 
-    .charcoal .mc-slot svg {
-        width: 20px;
-        height: 20px;
-    }
+  .charcoal .mc-slot svg {
+    width: 20px;
+    height: 20px;
+  }
 
-    .charcoal .mc-hotbar {
-        padding: 4px;
-        gap: 4px;
-    }
+  .charcoal .mc-hotbar {
+    padding: 4px;
+    gap: 4px;
+  }
 
-    .charcoal .mc-logo {
-        font-size: 10px;
-    }
+  .charcoal .mc-logo {
+    font-size: 10px;
+  }
 
-    .charcoal .mc-search-slot {
-        display: none;
-    }
+  .charcoal .mc-search-slot {
+    display: none;
+  }
 
-    /* .charcoal .mc-clouds-container {
+  /* .charcoal .mc-clouds-container {
         -webkit-mask-image: linear-gradient(90deg, transparent 0 150px, #000 190px calc(100% - 230px), transparent 100%);
         mask-image: linear-gradient(90deg, transparent 0 150px, #000 190px calc(100% - 230px), transparent 100%);
     } */
 }
 
 @keyframes mc-creeper-fuse {
-    0% {
-        transform: scale(1);
-        filter: none;
-    }
+  0% {
+    transform: scale(1);
+    filter: none;
+  }
 
-    12% {
-        transform: scale(1.03);
-        filter: brightness(0) invert(1);
-    }
+  12% {
+    transform: scale(1.03);
+    filter: brightness(0) invert(1);
+  }
 
-    25% {
-        transform: scale(1.06);
-        filter: none;
-    }
+  25% {
+    transform: scale(1.06);
+    filter: none;
+  }
 
-    37% {
-        transform: scale(1.09);
-        filter: brightness(0) invert(1);
-    }
+  37% {
+    transform: scale(1.09);
+    filter: brightness(0) invert(1);
+  }
 
-    50% {
-        transform: scale(1.12);
-        filter: none;
-    }
+  50% {
+    transform: scale(1.12);
+    filter: none;
+  }
 
-    62% {
-        transform: scale(1.15);
-        filter: brightness(0) invert(1);
-    }
+  62% {
+    transform: scale(1.15);
+    filter: brightness(0) invert(1);
+  }
 
-    75% {
-        transform: scale(1.18);
-        filter: none;
-    }
+  75% {
+    transform: scale(1.18);
+    filter: none;
+  }
 
-    87% {
-        transform: scale(1.21);
-        filter: brightness(0) invert(1);
-    }
+  87% {
+    transform: scale(1.21);
+    filter: brightness(0) invert(1);
+  }
 
-    100% {
-        transform: scale(1.24);
-        filter: none;
-    }
+  100% {
+    transform: scale(1.24);
+    filter: none;
+  }
 }
 
 .charcoal .minecraft-icon.is-fusing {
-    background-color: #0b3d0b !important;
+  background-color: #0b3d0b !important;
 }
 
 .charcoal .minecraft-icon.is-fusing .mc-creeper {
-    animation: mc-creeper-fuse 1.2s steps(1, end) infinite;
-    transform-origin: 50% 50%;
+  animation: mc-creeper-fuse 1.2s steps(1, end) infinite;
+  transform-origin: 50% 50%;
 }
 
 .charcoal .minecraft-icon.is-exploding .mc-creeper {
-    animation: mc-creeper-explode 0.4s ease-out forwards !important;
+  animation: mc-creeper-explode 0.4s ease-out forwards !important;
 }
 
 @keyframes mc-creeper-explode {
-    0% {
-        transform: scale(1.24);
-        filter: none;
-        opacity: 1;
-    }
+  0% {
+    transform: scale(1.24);
+    filter: none;
+    opacity: 1;
+  }
 
-    40% {
-        transform: scale(2.2);
-        filter: brightness(3) invert(1);
-    }
+  40% {
+    transform: scale(2.2);
+    filter: brightness(3) invert(1);
+  }
 
-    100% {
-        transform: scale(3);
-        filter: brightness(5);
-        opacity: 0;
-    }
+  100% {
+    transform: scale(3);
+    filter: brightness(5);
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .charcoal .minecraft-icon:hover .mc-creeper {
-        animation: none;
-    }
+  .charcoal .minecraft-icon:hover .mc-creeper {
+    animation: none;
+  }
 }
 
 .mc-depth-layer {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    overflow: hidden;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .mc-depth-stone {
-    position: absolute;
-    background-color: #4f4f4f;
-    background-image: url('/stone.svg');
-    background-size: var(--bg) var(--bg);
-    background-repeat: repeat;
+  position: absolute;
+  background-color: #4f4f4f;
+  background-image: url('/stone.svg');
+  background-size: var(--bg) var(--bg);
+  background-repeat: repeat;
 }
 
 .mc-depth-layer::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.15);
-    pointer-events: none;
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.15);
+  pointer-events: none;
 }
 
 .charcoal .article-description {
-    max-width: 100%;
+  max-width: 100%;
 }
 
 .charcoal footer {
-    position: relative;
-    background-color: #151515;
-    background-image:
-        linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)),
-        url('/bedrock.svg');
-    background-size: auto, 192px 192px;
-    background-repeat: repeat;
-    border-top: none;
-    box-shadow: inset 0 6px 0 rgba(0, 0, 0, 0.35);
+  position: relative;
+  background-color: #151515;
+  background-image: linear-gradient(rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.5)), url('/bedrock.svg');
+  background-size:
+    auto,
+    192px 192px;
+  background-repeat: repeat;
+  border-top: none;
+  box-shadow: inset 0 6px 0 rgba(0, 0, 0, 0.35);
 }
 
-.charcoal footer>div {
-    padding-top: 2.5rem;
-    padding-bottom: 2.5rem;
+.charcoal footer > div {
+  padding-top: 2.5rem;
+  padding-bottom: 2.5rem;
 }
 
 .charcoal .mc-bedrock-label {
-    width: 100%;
-    margin-bottom: 1.25rem;
-    text-align: center;
-    font-family: var(--mc-font-family);
-    font-size: 8px;
-    letter-spacing: 2px;
-    color: #8a8a8a;
+  width: 100%;
+  margin-bottom: 1.25rem;
+  text-align: center;
+  font-family: var(--mc-font-family);
+  font-size: 8px;
+  letter-spacing: 2px;
+  color: #8a8a8a;
 }

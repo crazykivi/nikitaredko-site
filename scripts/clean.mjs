@@ -8,7 +8,7 @@ const paths = [
   resolve(root, 'dist'),
   resolve(root, 'backend', 'dist'),
   resolve(root, 'backend', 'server'),
-  resolve(root, 'backend', 'server.exe')
+  resolve(root, 'backend', 'server.exe'),
 ]
 
 for (const p of paths) {

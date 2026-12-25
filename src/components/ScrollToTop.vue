@@ -29,8 +29,12 @@ onUnmounted(() => {
 
 <template>
   <Transition name="slide-up">
-    <button v-if="visible" @click="scrollTop" aria-label="Наверх"
-      class="w-11 h-11 flex items-center justify-center rounded-full bg-foreground text-background shadow-lg hover:opacity-85 hover:scale-110 transition-all duration-200">
+    <button
+      v-if="visible"
+      @click="scrollTop"
+      aria-label="Наверх"
+      class="w-11 h-11 flex items-center justify-center rounded-full bg-foreground text-background shadow-lg hover:opacity-85 hover:scale-110 transition-all duration-200"
+    >
       <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
       </svg>

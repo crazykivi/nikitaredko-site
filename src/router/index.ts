@@ -15,17 +15,17 @@ const router = createRouter({
     {
       path: '/',
       name: 'home',
-      component: HomeView
+      component: HomeView,
     },
     {
       path: '/about',
       name: 'about',
-      component: () => import('../views/AboutView.vue')
+      component: () => import('../views/AboutView.vue'),
     },
     {
       path: '/uses',
       name: 'uses',
-      component: () => import('../views/UsesView.vue')
+      component: () => import('../views/UsesView.vue'),
     },
     {
       path: '/articles',
@@ -34,20 +34,20 @@ const router = createRouter({
         {
           path: '',
           name: 'articles',
-          component: () => import('../views/ArticlesView.vue')
+          component: () => import('../views/ArticlesView.vue'),
         },
         {
           path: ':id',
           name: 'article',
-          component: () => import('../views/ArticleView.vue')
-        }
-      ]
+          component: () => import('../views/ArticleView.vue'),
+        },
+      ],
     },
     {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
-      component: () => import('../views/NotFoundView.vue')
-    }
+      component: () => import('../views/NotFoundView.vue'),
+    },
   ],
 })
 

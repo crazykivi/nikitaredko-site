@@ -75,21 +75,35 @@ onUnmounted(() => {
     </div>
 
     <nav class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between header relative z-10">
-      <router-link to="/" aria-label="Nikita Redko"
-        class="text-xl font-bold tracking-tight hover:opacity-70 transition-opacity mc-logo">
+      <router-link
+        to="/"
+        aria-label="Nikita Redko"
+        class="text-xl font-bold tracking-tight hover:opacity-70 transition-opacity mc-logo"
+      >
         <span>Nikita Redko</span>
       </router-link>
 
       <div class="header-actions flex items-center gap-4 sm:gap-6 mc-hotbar">
-        <button type="button" @click="openCommandPalette" title="Command Palette (/)" aria-label="Поиск"
-          class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-muted hover:text-foreground hover:bg-muted/30 transition-colors border border-transparent hover:border-border mc-slot mc-search-slot">
+        <button
+          type="button"
+          @click="openCommandPalette"
+          title="Command Palette (/)"
+          aria-label="Поиск"
+          class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-muted hover:text-foreground hover:bg-muted/30 transition-colors border border-transparent hover:border-border mc-slot mc-search-slot"
+        >
           <svg class="w-3.5 h-3.5 mc-hide-in-charcoal" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+            />
           </svg>
           <span class="mc-hide-in-charcoal">Поиск</span>
           <kbd
-            class="ml-1 px-1 py-0.5 text-[9px] font-mono rounded border border-border text-muted/80 mc-hide-in-charcoal">/</kbd>
+            class="ml-1 px-1 py-0.5 text-[9px] font-mono rounded border border-border text-muted/80 mc-hide-in-charcoal"
+            >/</kbd
+          >
           <svg class="w-8 h-8 mc-show-in-charcoal" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
             <rect x="4" y="1" width="6" height="2" fill="#e8e8e8" />
             <rect x="2" y="3" width="2" height="6" fill="#e8e8e8" />
@@ -103,8 +117,11 @@ onUnmounted(() => {
           <span class="mc-tip mc-show-in-charcoal">Поиск [/]</span>
         </button>
 
-        <router-link to="/articles" aria-label="Статьи"
-          class="text-sm font-medium text-muted hover:text-foreground transition-colors mc-slot">
+        <router-link
+          to="/articles"
+          aria-label="Статьи"
+          class="text-sm font-medium text-muted hover:text-foreground transition-colors mc-slot"
+        >
           <span class="mc-hide-in-charcoal">Статьи</span>
           <svg class="w-8 h-8 mc-show-in-charcoal" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
             <rect x="3" y="2" width="10" height="12" fill="#8b5a2b" />
@@ -117,8 +134,11 @@ onUnmounted(() => {
           <span class="mc-tip mc-show-in-charcoal">Статьи</span>
         </router-link>
 
-        <router-link to="/about" aria-label="О себе"
-          class="text-sm font-medium text-muted hover:text-foreground transition-colors mc-slot">
+        <router-link
+          to="/about"
+          aria-label="О себе"
+          class="text-sm font-medium text-muted hover:text-foreground transition-colors mc-slot"
+        >
           <span class="mc-hide-in-charcoal">О себе</span>
           <svg class="w-8 h-8 mc-show-in-charcoal" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">
             <rect width="8" height="8" fill="#c69c6d"></rect>
@@ -140,24 +160,58 @@ onUnmounted(() => {
           <span class="mc-tip mc-show-in-charcoal">О себе</span>
         </router-link>
 
-        <button type="button" @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointerleave="onPointerCancel"
-          @pointercancel="onPointerCancel" :class="{ 'is-fusing': isFusing, 'is-exploding': isExploding }"
-          :aria-label="label" :title="label"
-          class="p-2 rounded-lg hover:bg-border/50 transition-colors minecraft-icon mc-slot">
-          <svg v-if="mode === 'auto'" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-            stroke-width="2" aria-hidden="true">
+        <button
+          type="button"
+          @pointerdown="onPointerDown"
+          @pointerup="onPointerUp"
+          @pointerleave="onPointerCancel"
+          @pointercancel="onPointerCancel"
+          :class="{ 'is-fusing': isFusing, 'is-exploding': isExploding }"
+          :aria-label="label"
+          :title="label"
+          class="p-2 rounded-lg hover:bg-border/50 transition-colors minecraft-icon mc-slot"
+        >
+          <svg
+            v-if="mode === 'auto'"
+            class="w-5 h-5"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
             <circle cx="12" cy="12" r="9" />
             <path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" />
           </svg>
-          <svg v-else-if="mode === 'light'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          <svg
+            v-else-if="mode === 'light'"
+            class="w-5 h-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"
+            />
           </svg>
-          <svg v-else-if="mode === 'dark'" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-            aria-hidden="true">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-              d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          <svg
+            v-else-if="mode === 'dark'"
+            class="w-5 h-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"
+            />
           </svg>
           <svg v-else class="w-8 h-8 mc-creeper" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
             <rect width="16" height="16" fill="#55b55a" />

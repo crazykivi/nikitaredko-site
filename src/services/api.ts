@@ -1,7 +1,5 @@
 import { startLoading, stopLoading } from '../utils/loading'
-const API_BASE = import.meta.env.VITE_API_URL
-  ? `${import.meta.env.VITE_API_URL}/api`
-  : '/api'
+const API_BASE = import.meta.env.VITE_API_URL ? `${import.meta.env.VITE_API_URL}/api` : '/api'
 
 export function cleanCollectionName(name: string): string {
   return name.replace(/^collection\s+/i, '').trim()
@@ -72,7 +70,7 @@ export interface CareerStage {
   description: string
   highlights: string[]
   current: boolean
-  type: string  
+  type: string
 }
 
 export interface StackItem {
@@ -146,7 +144,7 @@ export async function getArticlesFeed(
   page: number,
   limit: number,
   collectionId?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
 ): Promise<FeedResponse> {
   let url = `/articles/feed?page=${page}&limit=${limit}`
   if (collectionId) {

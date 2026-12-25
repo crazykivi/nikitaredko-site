@@ -28,11 +28,11 @@
     --foreground: 232 232 232;
     --muted: 168 168 168;
     --border: 76 76 76; */
-  --background: #1c1c1c;
-  --foreground: #ffffff;
-  --muted: #c9c9c9;
-  --border: #8b8b8b;
-  --bb-crack: rgb(0 0 0 / 0.85);
+    --background: #1c1c1c;
+    --foreground: #ffffff;
+    --muted: #c9c9c9;
+    --border: #8b8b8b;
+    --bb-crack: rgb(0 0 0 / 0.85);
   }
 
   html,
@@ -118,7 +118,9 @@
 
 .toast-enter-active,
 .toast-leave-active {
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
 }
 
 .toast-enter-from,
@@ -182,7 +184,6 @@ html.bb-shake {
 }
 
 @keyframes bb-screen-shake {
-
   0%,
   100% {
     transform: translate(0, 0);

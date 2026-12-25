@@ -5,117 +5,112 @@ const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true'
 export default defineConfig({
   plugins: [
     vue(),
-    ...(isCapacitorBuild ? [] : [VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: null,
+    ...(isCapacitorBuild
+      ? []
+      : [
+          VitePWA({
+            registerType: 'autoUpdate',
+            injectRegister: null,
 
-      includeAssets: [
-        'favicon.svg',
-        'robots.txt',
-        'icons/*.png'
-      ],
+            includeAssets: ['favicon.svg', 'robots.txt', 'icons/*.png'],
 
-      manifest: {
-        name: 'Nikita Redko — Блог',
-        short_name: 'nikitaredko',
-        description:
-          'Блог Никиты Редко: статьи о разработке, проектах, мыслях вслух и всём подряд.',
-        lang: 'ru',
-        id: '/',
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
-        background_color: '#09090b',
-        theme_color: '#09090b',
-        icons: [
-          {
-            src: '/icons/icon-192.png',
-            sizes: '192x192',
-            type: 'image/png'
-          },
-          {
-            src: '/icons/icon-512.png',
-            sizes: '512x512',
-            type: 'image/png'
-          },
-          {
-            src: '/icons/icon-512-maskable.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable'
-          }
-        ]
-      },
+            manifest: {
+              name: 'Nikita Redko — Блог',
+              short_name: 'nikitaredko',
+              description: 'Блог Никиты Редко: статьи о разработке, проектах, мыслях вслух и всём подряд.',
+              lang: 'ru',
+              id: '/',
+              start_url: '/',
+              scope: '/',
+              display: 'standalone',
+              background_color: '#09090b',
+              theme_color: '#09090b',
+              icons: [
+                {
+                  src: '/icons/icon-192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+                {
+                  src: '/icons/icon-512.png',
+                  sizes: '512x512',
+                  type: 'image/png',
+                },
+                {
+                  src: '/icons/icon-512-maskable.png',
+                  sizes: '512x512',
+                  type: 'image/png',
+                  purpose: 'maskable',
+                },
+              ],
+            },
 
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [
-          /\/api\//,
-          /^\/sitemap\.xml$/,
-          /^\/robots\.txt$/
-        ],
+            workbox: {
+              globPatterns: ['**/*.{js,css,html,svg,webmanifest}'],
+              navigateFallback: '/index.html',
+              navigateFallbackDenylist: [/\/api\//, /^\/sitemap\.xml$/, /^\/robots\.txt$/],
 
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        inlineWorkboxRuntime: true,
+              cleanupOutdatedCaches: true,
+              clientsClaim: true,
+              skipWaiting: true,
+              maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+              inlineWorkboxRuntime: true,
 
-        runtimeCaching: [
-          {
-            urlPattern: /\/api\/(collections|articles\/structured|articles\/feed|about|uses)/,
-            method: 'GET',
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'api-lists',
-              cacheableResponse: {
-                statuses: [0, 200]
-              },
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24 * 7
-              }
-            }
-          },
-          {
-            urlPattern: /\/api\/articles\/(?!search)[^/?#]+/,
-            method: 'GET',
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-article',
-              networkTimeoutSeconds: 4,
-              cacheableResponse: {
-                statuses: [0, 200]
-              },
-              expiration: {
-                maxEntries: 200,
-                maxAgeSeconds: 60 * 60 * 24
-              }
-            }
-          },
-          {
-            urlPattern: /\/api\/attachments\.redirect/,
-            method: 'GET',
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'attachments',
-              cacheableResponse: {
-                statuses: [200],
-              },
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24 * 30
-              }
-            }
-          }
-        ]
-      },
+              runtimeCaching: [
+                {
+                  urlPattern: /\/api\/(collections|articles\/structured|articles\/feed|about|uses)/,
+                  method: 'GET',
+                  handler: 'StaleWhileRevalidate',
+                  options: {
+                    cacheName: 'api-lists',
+                    cacheableResponse: {
+                      statuses: [0, 200],
+                    },
+                    expiration: {
+                      maxEntries: 100,
+                      maxAgeSeconds: 60 * 60 * 24 * 7,
+                    },
+                  },
+                },
+                {
+                  urlPattern: /\/api\/articles\/(?!search)[^/?#]+/,
+                  method: 'GET',
+                  handler: 'NetworkFirst',
+                  options: {
+                    cacheName: 'api-article',
+                    networkTimeoutSeconds: 4,
+                    cacheableResponse: {
+                      statuses: [0, 200],
+                    },
+                    expiration: {
+                      maxEntries: 200,
+                      maxAgeSeconds: 60 * 60 * 24,
+                    },
+                  },
+                },
+                {
+                  urlPattern: /\/api\/attachments\.redirect/,
+                  method: 'GET',
+                  handler: 'CacheFirst',
+                  options: {
+                    cacheName: 'attachments',
+                    cacheableResponse: {
+                      statuses: [200],
+                    },
+                    expiration: {
+                      maxEntries: 100,
+                      maxAgeSeconds: 60 * 60 * 24 * 30,
+                    },
+                  },
+                },
+              ],
+            },
 
-      devOptions: {
-        enabled: false
-      }
-    })]),
+            devOptions: {
+              enabled: false,
+            },
+          }),
+        ]),
   ],
   define: {
     __COMMIT_HASH__: JSON.stringify(process.env.VITE_GIT_COMMIT || 'unknown'),

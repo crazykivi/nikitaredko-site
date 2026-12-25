@@ -22,7 +22,12 @@ const { needRefresh, updating, applyUpdate } = usePwaUpdate()
             title="Обновить страницу"
             @click="applyUpdate"
           >
-            <svg class="update-icon w-[18px] h-[18px] text-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg
+              class="update-icon w-[18px] h-[18px] text-foreground"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
               <path
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -33,9 +38,7 @@ const { needRefresh, updating, applyUpdate } = usePwaUpdate()
           </button>
           <div class="flex-1 min-w-0">
             <p class="text-sm font-semibold text-foreground">Сайт обновлён</p>
-            <p class="text-xs text-muted mt-1">
-              Версия устарела — перезагрузите страницу, чтобы увидеть изменения
-            </p>
+            <p class="text-xs text-muted mt-1">Версия устарела — перезагрузите страницу, чтобы увидеть изменения</p>
           </div>
         </div>
       </div>

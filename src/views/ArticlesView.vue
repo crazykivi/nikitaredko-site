@@ -26,7 +26,9 @@ const isMobile = ref(window.innerWidth < 768)
 const sentinel = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
 
-const updateIsMobile = () => { isMobile.value = window.innerWidth < 768 }
+const updateIsMobile = () => {
+  isMobile.value = window.innerWidth < 768
+}
 onMounted(() => window.addEventListener('resize', updateIsMobile))
 onUnmounted(() => {
   window.removeEventListener('resize', updateIsMobile)
@@ -136,42 +138,52 @@ const collectionName = computed(() => {
 })
 let appliedPageQuery = parsePageQuery(route.query.page)
 let appliedCollection =
-  typeof route.query.collection === 'string' && route.query.collection
-    ? route.query.collection
-    : undefined
+  typeof route.query.collection === 'string' && route.query.collection ? route.query.collection : undefined
 const isArticleRoute = () => route.name === 'article' || Boolean(route.params?.id)
 
-watch(() => route.query.collection, (newCollection) => {
-  if (isArticleRoute()) return
-  const nextCollection =
-    typeof newCollection === 'string' && newCollection ? newCollection : undefined
-  if (nextCollection === appliedCollection) return
-  appliedCollection = nextCollection
-  currentPage.value = parsePageQuery(route.query.page)
-  appliedPageQuery = currentPage.value
-  articles.value = []
-  window.scrollTo({ top: 0, behavior: 'auto' })
-  fetchArticles(currentPage.value, false)
-})
-watch(() => route.query.page, (newPage) => {
-  if (isArticleRoute()) return
-  const page = parsePageQuery(newPage)
-  if (page === appliedPageQuery) return
-  appliedPageQuery = page
-  if (page === currentPage.value) return
-  currentPage.value = page
-  window.scrollTo({ top: 0, behavior: 'auto' })
-  fetchArticles(page, false)
-})
-watch([sentinel, isMobile], ([newSentinel, mobile]) => {
-  if (observer) observer.disconnect()
-  if (mobile && newSentinel) {
-    observer = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) loadMore()
-    }, { rootMargin: '200px' })
-    observer.observe(newSentinel)
-  }
-}, { immediate: true })
+watch(
+  () => route.query.collection,
+  (newCollection) => {
+    if (isArticleRoute()) return
+    const nextCollection = typeof newCollection === 'string' && newCollection ? newCollection : undefined
+    if (nextCollection === appliedCollection) return
+    appliedCollection = nextCollection
+    currentPage.value = parsePageQuery(route.query.page)
+    appliedPageQuery = currentPage.value
+    articles.value = []
+    window.scrollTo({ top: 0, behavior: 'auto' })
+    fetchArticles(currentPage.value, false)
+  },
+)
+watch(
+  () => route.query.page,
+  (newPage) => {
+    if (isArticleRoute()) return
+    const page = parsePageQuery(newPage)
+    if (page === appliedPageQuery) return
+    appliedPageQuery = page
+    if (page === currentPage.value) return
+    currentPage.value = page
+    window.scrollTo({ top: 0, behavior: 'auto' })
+    fetchArticles(page, false)
+  },
+)
+watch(
+  [sentinel, isMobile],
+  ([newSentinel, mobile]) => {
+    if (observer) observer.disconnect()
+    if (mobile && newSentinel) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries[0].isIntersecting) loadMore()
+        },
+        { rootMargin: '200px' },
+      )
+      observer.observe(newSentinel)
+    }
+  },
+  { immediate: true },
+)
 
 onMounted(async () => {
   await fetchArticles(currentPage.value, false)
@@ -203,8 +215,13 @@ onActivated(() => {
 
     <div v-else>
       <div class="divide-y divide-border">
-        <ArticleCard v-for="(article, index) in articles" :key="article.id" :article="article"
-          :accent="accentOf(article.collectionId)" :number="pageOffset + index + 1" />
+        <ArticleCard
+          v-for="(article, index) in articles"
+          :key="article.id"
+          :article="article"
+          :accent="accentOf(article.collectionId)"
+          :number="pageOffset + index + 1"
+        />
       </div>
 
       <div v-if="isMobile && hasMore" ref="sentinel" class="mt-8 h-16 flex items-center justify-center">
@@ -216,26 +233,36 @@ onActivated(() => {
       </div>
 
       <div v-if="!isMobile && totalPages > 1" class="mt-12 flex items-center justify-center gap-2">
-        <button @click="goToPage(currentPage - 1)" :disabled="currentPage === 1"
-          class="px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted/50">
+        <button
+          @click="goToPage(currentPage - 1)"
+          :disabled="currentPage === 1"
+          class="px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted/50"
+        >
           Назад
         </button>
         <div class="flex items-center gap-1">
           <template v-for="page in paginationRange" :key="page">
-            <button v-if="page !== '...'" @click="goToPage(page as number)" :class="[
-              'w-10 h-10 rounded-lg text-sm font-medium transition-colors',
-              currentPage === page
-                ? 'bg-foreground text-background'
-                : 'hover:bg-muted/50 text-muted hover:text-foreground'
-            ]">
+            <button
+              v-if="page !== '...'"
+              @click="goToPage(page as number)"
+              :class="[
+                'w-10 h-10 rounded-lg text-sm font-medium transition-colors',
+                currentPage === page
+                  ? 'bg-foreground text-background'
+                  : 'hover:bg-muted/50 text-muted hover:text-foreground',
+              ]"
+            >
               {{ page }}
             </button>
             <span v-else class="w-10 h-10 flex items-center justify-center text-muted">...</span>
           </template>
         </div>
 
-        <button @click="goToPage(currentPage + 1)" :disabled="currentPage === totalPages"
-          class="px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted/50">
+        <button
+          @click="goToPage(currentPage + 1)"
+          :disabled="currentPage === totalPages"
+          class="px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed hover:bg-muted/50"
+        >
           Вперед
         </button>
       </div>

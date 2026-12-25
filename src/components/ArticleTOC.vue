@@ -7,13 +7,16 @@ export interface TOCItem {
   level: number
 }
 
-withDefaults(defineProps<{
-  items: TOCItem[]
-  activeId: string
-  hideTitle?: boolean
-}>(), {
-  hideTitle: false
-})
+withDefaults(
+  defineProps<{
+    items: TOCItem[]
+    activeId: string
+    hideTitle?: boolean
+  }>(),
+  {
+    hideTitle: false,
+  },
+)
 
 const emit = defineEmits<{
   navigate: []
@@ -27,8 +30,7 @@ const onClick = (id: string) => {
 
 <template>
   <nav aria-label="Содержание статьи" class="select-none">
-    <p v-if="!hideTitle" class="text-xs font-semibold uppercase tracking-wider text-muted mb-3">
-    </p>
+    <p v-if="!hideTitle" class="text-xs font-semibold uppercase tracking-wider text-muted mb-3"></p>
     <ul class="space-y-0.5">
       <li v-for="item in items" :key="item.id">
         <button
@@ -39,7 +41,7 @@ const onClick = (id: string) => {
             item.level === 3 ? 'ml-3' : '',
             activeId === item.id
               ? 'text-foreground font-bold bg-muted/60'
-              : 'text-muted hover:text-foreground hover:bg-muted/30'
+              : 'text-muted hover:text-foreground hover:bg-muted/30',
           ]"
           :title="item.text"
         >
