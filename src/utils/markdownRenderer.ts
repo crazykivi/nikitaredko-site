@@ -1,4 +1,5 @@
-import MarkdownIt from 'markdown-it'
+import MarkdownItCallable from 'markdown-it'
+import type { MarkdownIt, RendererRule } from 'markdown-it'
 import markdownItContainer from 'markdown-it-container'
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
@@ -130,7 +131,7 @@ function registerContainers(md: MarkdownIt): void {
 }
 
 function overrideHeadings(md: MarkdownIt): void {
-  const defaultHeadingOpen =
+  const defaultHeadingOpen: RendererRule =
     md.renderer.rules.heading_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
 
   md.renderer.rules.heading_open = (tokens, idx, options, env, self) => {
@@ -145,11 +146,11 @@ function overrideHeadings(md: MarkdownIt): void {
 }
 
 function resolveImageSources(md: MarkdownIt): void {
-  const defaultImage =
+  const defaultImage: RendererRule =
     md.renderer.rules.image ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options))
   md.renderer.rules.image = (tokens, idx, options, env, self) => {
     const src = tokens[idx].attrGet('src')
-    if (src) tokens[idx].attrSet('src', resolveApiUrl(src))
+    if (typeof src === 'string' && src) tokens[idx].attrSet('src', resolveApiUrl(src))
     tokens[idx].attrSet('loading', 'lazy')
     return defaultImage(tokens, idx, options, env, self)
   }
@@ -162,17 +163,17 @@ function resolveImageSources(md: MarkdownIt): void {
       html.replace(/(\bsrc=(["']))(\/api\/[^"']*)/gi, (_m, prefix, _q, url) => `${prefix}${resolveApiUrl(url)}`),
     )
 
-  const defaultHtmlBlock = md.renderer.rules.html_block ?? ((tokens, idx) => tokens[idx].content)
+  const defaultHtmlBlock: RendererRule = md.renderer.rules.html_block ?? ((tokens, idx) => tokens[idx].content)
   md.renderer.rules.html_block = (tokens, idx, options, env, self) =>
     resolveHtmlSrc(defaultHtmlBlock(tokens, idx, options, env, self))
 
-  const defaultHtmlInline = md.renderer.rules.html_inline ?? ((tokens, idx) => tokens[idx].content)
+  const defaultHtmlInline: RendererRule = md.renderer.rules.html_inline ?? ((tokens, idx) => tokens[idx].content)
   md.renderer.rules.html_inline = (tokens, idx, options, env, self) =>
     resolveHtmlSrc(defaultHtmlInline(tokens, idx, options, env, self))
 }
 
 export function createMarkdownRenderer(): MarkdownIt {
-  const md = new MarkdownIt({
+  const md = new MarkdownItCallable({
     html: true,
     linkify: true,
     typographer: true,
