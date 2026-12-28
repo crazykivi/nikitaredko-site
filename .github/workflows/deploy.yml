@@ -80,8 +80,9 @@ jobs:
         run: |
           COMPILE_SDK=$(grep -oP 'compileSdkVersion = \K[0-9]+' android/variables.gradle || true)
           COMPILE_SDK=${COMPILE_SDK:-36}
-          echo "compileSdk=android-${COMPILE_SDK}"
-          sdkmanager "platforms;android-${COMPILE_SDK}"
+          echo "compileSdk=${COMPILE_SDK}"
+          sdkmanager "platforms;android-${COMPILE_SDK}" \
+            || sdkmanager "platforms;android-${COMPILE_SDK}.0"
 
       - name: Build APK (signed release)
         env:
