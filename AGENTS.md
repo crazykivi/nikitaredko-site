@@ -20,6 +20,7 @@
 Проект разрабатывается в среде Windows (PowerShell). Для запуска npm-скриптов используй `npm.cmd` (например, `npm.cmd run test`), если обычный `npm` заблокирован политикой выполнения скриптов.
 
 Обязательный набор проверок перед созданием PR:
+
 - Backend: `cd backend && go test ./...` и `cd backend && go vet ./...`
 - Frontend тесты: `npm.cmd run test`
 - Линтер и форматирование: `npm.cmd run lint` и `npm.cmd run format:check`
