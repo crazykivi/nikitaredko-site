@@ -1,0 +1,24 @@
+name: Задача из PLAN.md / Доработка
+description: Постановка задачи для разработки или ИИ-агента
+title: "[Task]: "
+labels: ["enhancement"]
+body:
+  - type: input
+    id: plan_ref
+    attributes:
+      label: Пункт в PLAN.md (если есть)
+      placeholder: "Например: PR 7, пункты 1–4"
+  - type: textarea
+    id: scope
+    attributes:
+      label: Что нужно сделать
+      description: Конкретные требования, файлы и ограничения
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Требования к тестам и проверкам
+      value: |
+        - Написать тесты до реализации (получить красный вывод)
+        - Прогнать go test, go vet, npm test, lint, format:check и build
