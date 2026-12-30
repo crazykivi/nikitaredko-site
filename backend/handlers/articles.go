@@ -428,6 +428,14 @@ func (h *ArticleHandler) mapToArticle(doc OutlineDocument, collectionName string
 	}
 }
 
+var markdownImageRe = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
+
+// stripMarkdownImages убирает markdown-картинки (![alt](url)), чтобы в превью
+// и мета-описаниях оставался только текст.
+func stripMarkdownImages(s string) string {
+	return markdownImageRe.ReplaceAllString(s, "")
+}
+
 func getExcerpt(content string) string {
 	lines := strings.Split(content, "\n")
 	var excerptLines []string
@@ -459,10 +467,15 @@ func getExcerpt(content string) string {
 		if isHeading {
 			break
 		}
-		excerptLines = append(excerptLines, line)
+
+		cleaned := strings.TrimSpace(stripMarkdownImages(line))
+		if cleaned == "" {
+			continue
+		}
+		excerptLines = append(excerptLines, cleaned)
 	}
 
-	excerpt := strings.TrimSpace(strings.Join(excerptLines, "\n"))
+	excerpt := strings.Join(excerptLines, "\n")
 
 	runes := []rune(excerpt)
 	if len(runes) > 0 {
@@ -472,11 +485,12 @@ func getExcerpt(content string) string {
 		return excerpt
 	}
 
-	contentRunes := []rune(content)
+	fallback := stripMarkdownImages(content)
+	contentRunes := []rune(fallback)
 	if len(contentRunes) > 200 {
 		return string(contentRunes[:200]) + "..."
 	}
-	return content
+	return fallback
 }
 
 type articleTreeNode struct {
