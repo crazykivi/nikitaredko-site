@@ -7,17 +7,30 @@ const listeners = new Set<() => void>()
 
 let pingTimer: ReturnType<typeof setInterval> | null = null
 let inFlight: AbortController | null = null
+let failCount = 0
 
 const HEALTH_URL = '/api/cache/health'
 const PING_INTERVAL = 30_000 // 30 секунд
-const PING_TIMEOUT = 5_000 // 5 секунд на ответ
+const PING_TIMEOUT = 10_000 // 10 секунд на ответ
+const FAIL_THRESHOLD = 2 // 2 попытки
+
+function setReachable(value: boolean) {
+  if (value !== isServerReachable.value) {
+    isServerReachable.value = value
+    listeners.forEach((cb) => cb())
+  }
+}
+
+function registerFailure() {
+  failCount++
+  if (failCount >= FAIL_THRESHOLD) setReachable(false)
+}
 
 async function ping() {
-  if (inFlight) inFlight.abort()
+  if (inFlight) return
   const controller = new AbortController()
   inFlight = controller
-
-  const timeout = setTimeout(() => controller.abort(), PING_TIMEOUT)
+  const timeout = setTimeout(() => controller.abort('timeout'), PING_TIMEOUT)
 
   try {
     const res = await fetch(resolveApiUrl(HEALTH_URL), {
@@ -25,18 +38,20 @@ async function ping() {
       cache: 'no-store',
       signal: controller.signal,
     })
-    const reachable = res.ok
-    if (reachable !== isServerReachable.value) {
-      isServerReachable.value = reachable
-      listeners.forEach((cb) => cb())
+    // Живым считается любой ответ без 5xx (включая 429 от rate-лимита).
+    // res.ok покрывает успешные ответы, где status может отсутствовать (моки/полифиллы).
+    if (res.ok || res.status < 500) {
+      failCount = 0
+      setReachable(true)
+    } else {
+      registerFailure()
     }
     lastCheck.value = new Date()
   } catch {
-    if (isServerReachable.value !== false) {
-      isServerReachable.value = false
-      listeners.forEach((cb) => cb())
+    if (controller.signal.reason !== 'stop') {
+      registerFailure()
+      lastCheck.value = new Date()
     }
-    lastCheck.value = new Date()
   } finally {
     clearTimeout(timeout)
     if (inFlight === controller) inFlight = null
@@ -55,7 +70,7 @@ function stop() {
     pingTimer = null
   }
   if (inFlight) {
-    inFlight.abort()
+    inFlight.abort('stop')
     inFlight = null
   }
 }
