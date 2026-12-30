@@ -37,6 +37,8 @@ export default tseslint.config(
       globals: {
         ...globals.browser,
         ...globals.node,
+        // Инжектируется Vite из package.json (см. vite.config.ts и src/types/globals.d.ts).
+        __APP_VERSION__: 'readonly',
       },
       parserOptions: {
         parser: tseslint.parser,
