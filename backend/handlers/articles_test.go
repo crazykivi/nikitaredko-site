@@ -123,6 +123,18 @@ func TestGetExcerpt(t *testing.T) {
 			content:  "## Just a heading",
 			expected: "## Just a heading",
 		},
+		{
+			name:     "strips markdown image on own line",
+			content:  "Вступление.\n![Graveyard Keeper 2 пройдена](/api/attachments.redirect/abc123)\nПродолжение.",
+			expected: "Вступление.\nПродолжение.",
+			excludes: []string{"![", "attachments.redirect"},
+		},
+		{
+			name:     "strips trailing inline markdown image",
+			content:  "Описание игры ![скриншот](/api/attachments.redirect/xyz)",
+			expected: "Описание игры",
+			excludes: []string{"![", "attachments.redirect"},
+		},
 	}
 
 	for _, tt := range tests {
