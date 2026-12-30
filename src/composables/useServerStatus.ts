@@ -38,7 +38,9 @@ async function ping() {
       cache: 'no-store',
       signal: controller.signal,
     })
-    if (res.status < 500) {
+    // Живым считается любой ответ без 5xx (включая 429 от rate-лимита).
+    // res.ok покрывает успешные ответы, где status может отсутствовать (моки/полифиллы).
+    if (res.ok || res.status < 500) {
       failCount = 0
       setReachable(true)
     } else {
