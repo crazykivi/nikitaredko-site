@@ -40,20 +40,28 @@ describe('useServerStatus', () => {
         wrapper.unmount()
     })
 
-    it('sets isServerReachable=false when fetch rejects', async () => {
+    it('sets isServerReachable=false after 2 consecutive fetch rejections', async () => {
         mockFetch.mockRejectedValue(new Error('Network error'))
         const { status, wrapper } = await mountHelper()
 
+        await vi.advanceTimersByTimeAsync(0)
+        expect(status.isServerReachable.value).toBe(true)
+
+        await status.recheck()
         await vi.advanceTimersByTimeAsync(0)
 
         expect(status.isServerReachable.value).toBe(false)
         wrapper.unmount()
     })
 
-    it('sets isServerReachable=false on non-ok response', async () => {
+    it('sets isServerReachable=false after 2 consecutive non-ok responses', async () => {
         mockFetch.mockResolvedValue({ ok: false, status: 503 })
         const { status, wrapper } = await mountHelper()
 
+        await vi.advanceTimersByTimeAsync(0)
+        expect(status.isServerReachable.value).toBe(true)
+
+        await status.recheck()
         await vi.advanceTimersByTimeAsync(0)
 
         expect(status.isServerReachable.value).toBe(false)
@@ -62,7 +70,10 @@ describe('useServerStatus', () => {
 
     it('restores isServerReachable=true on successful recheck', async () => {
         mockFetch.mockRejectedValueOnce(new Error('down'))
+        mockFetch.mockRejectedValueOnce(new Error('down'))
         const { status, wrapper } = await mountHelper()
+        await vi.advanceTimersByTimeAsync(0)
+        await status.recheck()
         await vi.advanceTimersByTimeAsync(0)
         expect(status.isServerReachable.value).toBe(false)
 
@@ -96,7 +107,6 @@ describe('useServerStatus', () => {
         expect(mockFetch.mock.calls.length).toBe(callCount)
     })
 
-
     it('uses VITE_API_URL for health check in native builds', async () => {
         vi.stubEnv('VITE_API_URL', 'https://nikitaredko.ru')
         mockFetch.mockResolvedValue({ ok: true })
@@ -112,12 +122,13 @@ describe('useServerStatus', () => {
     })
 
     it('does not re-notify when fetch fails while already unreachable', async () => {
-        mockFetch.mockRejectedValueOnce(new Error('down'))
+        mockFetch.mockRejectedValue(new Error('down'))
         const { status, wrapper } = await mountHelper()
+        await vi.advanceTimersByTimeAsync(0)
+        await status.recheck()
         await vi.advanceTimersByTimeAsync(0)
         expect(status.isServerReachable.value).toBe(false)
 
-        mockFetch.mockRejectedValueOnce(new Error('still down'))
         await status.recheck()
         await vi.advanceTimersByTimeAsync(0)
 
