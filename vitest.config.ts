@@ -1,14 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
-// Зеркалит define из vite.config.ts, чтобы __APP_VERSION__ был доступен в тестах.
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8'))
-
 export default defineConfig({
-  define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
-  },
   plugins: [vue()],
   test: {
     environment: 'happy-dom',
