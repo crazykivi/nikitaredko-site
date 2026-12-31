@@ -1,12 +1,12 @@
 <script setup lang="ts">
 const commitHash = import.meta.env.VITE_GIT_COMMIT || ''
 const commitShort = import.meta.env.VITE_GIT_COMMIT_SHORT || ''
-// Версия из package.json (инжектируется на сборке) — единый источник правды.
-const appVersion = __APP_VERSION__
+const isRelease = import.meta.env.VITE_GIT_IS_RELEASE === 'true'
+const gitTag = isRelease ? import.meta.env.VITE_GIT_TAG || '' : ''
 
 const repoUrl = 'https://github.com/crazykivi/nikitaredko-site'
 const commitUrl = commitHash ? `${repoUrl}/commit/${commitHash}` : '#'
-const releasesUrl = `${repoUrl}/releases`
+const releaseUrl = isRelease && gitTag ? `${repoUrl}/releases/tag/${gitTag}` : ''
 </script>
 
 <template>
@@ -24,14 +24,18 @@ const releasesUrl = `${repoUrl}/releases`
 
       <div class="flex items-center gap-3 font-mono">
         <a
-          :href="releasesUrl"
+          v-if="gitTag && releaseUrl"
+          :href="releaseUrl"
           target="_blank"
           rel="noopener noreferrer"
           class="px-2 py-0.5 rounded bg-muted/20 text-foreground hover:bg-muted/30 transition-colors"
-          title="Версия приложения (релизы на GitHub)"
+          title="Релиз на GitHub"
         >
-          {{ appVersion }}
+          {{ gitTag }}
         </a>
+        <span v-else-if="gitTag" class="px-2 py-0.5 rounded bg-muted/20 text-foreground" title="Релиз">
+          {{ gitTag }}
+        </span>
         <a
           v-if="commitHash && commitHash !== 'unknown'"
           :href="commitUrl"

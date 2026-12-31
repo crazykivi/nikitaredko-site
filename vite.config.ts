@@ -1,12 +1,7 @@
-import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true'
-
-// Единый источник версии — package.json: версия в футере берётся из неё на этапе сборки.
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8'))
-
 export default defineConfig({
   plugins: [
     vue(),
@@ -118,7 +113,11 @@ export default defineConfig({
         ]),
   ],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version),
+    __COMMIT_HASH__: JSON.stringify(process.env.VITE_GIT_COMMIT || 'unknown'),
+    __COMMIT_SHORT__: JSON.stringify(process.env.VITE_GIT_COMMIT_SHORT || 'unknown'),
+    __GIT_TAG__: JSON.stringify(process.env.VITE_GIT_TAG || ''),
+    __IS_RELEASE__: process.env.VITE_GIT_IS_RELEASE === 'true',
+    __REPO_URL__: JSON.stringify('https://github.com/crazykivi/nikitaredko-site'),
   },
   server: {
     proxy: {
