@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -156,6 +157,58 @@ func TestGetLimiter(t *testing.T) {
 	rl.getLimiter("5.6.7.8")
 	if len(rl.limiters) != 2 {
 		t.Errorf("limiters count = %d, want 2", len(rl.limiters))
+	}
+}
+
+func TestGetLimiterCapsMapSize(t *testing.T) {
+	rl := &IPRateLimiter{
+		limiters: make(map[string]*ipLimiter),
+		rate:     0,
+		burst:    1,
+	}
+
+	now := time.Now()
+	for i := 0; i < maxTrackedIPs; i++ {
+		rl.limiters[fmt.Sprintf("10.0.%d.%d", i/256, i%256)] = &ipLimiter{
+			limiter:  rate.NewLimiter(0, 1),
+			lastSeen: now,
+		}
+	}
+
+	rl.getLimiter("9.9.9.9")
+
+	if len(rl.limiters) > maxTrackedIPs {
+		t.Errorf("limiters count = %d, want <= %d", len(rl.limiters), maxTrackedIPs)
+	}
+	if _, ok := rl.limiters["9.9.9.9"]; !ok {
+		t.Error("new limiter must be present after eviction")
+	}
+}
+
+func TestGetLimiterEvictsStaleBeforeCap(t *testing.T) {
+	rl := &IPRateLimiter{
+		limiters: make(map[string]*ipLimiter),
+		rate:     0,
+		burst:    1,
+	}
+
+	stale := time.Now().Add(-11 * time.Minute)
+	for i := 0; i < maxTrackedIPs; i++ {
+		rl.limiters[fmt.Sprintf("10.0.%d.%d", i/256, i%256)] = &ipLimiter{
+			limiter:  rate.NewLimiter(0, 1),
+			lastSeen: stale,
+		}
+	}
+
+	rl.getLimiter("9.9.9.9")
+
+	// Все записи были stale — stale-чистка должна была удалить их до cap,
+	// поэтому в карте остаётся только новый IP.
+	if len(rl.limiters) != 1 {
+		t.Errorf("limiters count = %d, want 1 (stale entries evicted)", len(rl.limiters))
+	}
+	if _, ok := rl.limiters["9.9.9.9"]; !ok {
+		t.Error("new limiter must be present")
 	}
 }
 

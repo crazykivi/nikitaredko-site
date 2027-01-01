@@ -3,7 +3,7 @@ import { reactive, nextTick } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import type { Article, CollectionWithArticles } from '../../services/api'
 import { getArticle, getArticlesStructured } from '../../services/api'
-import { useArticleLoader } from '../useArticleLoader'
+import { useArticleLoader, STRUCTURED_CACHE_TTL_MS } from '../useArticleLoader'
 
 let route: any = reactive({ params: { id: 'a1' }, query: {} })
 
@@ -66,6 +66,37 @@ describe('useArticleLoader', () => {
         expect(articleRef.value).toEqual(article)
         expect(loading.value).toBe(false)
         expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+    })
+
+    it('reuses structured cache across article loads within one loader', async () => {
+        ;(getArticle as any).mockResolvedValue(makeArticle('a1', '2025-01-01'))
+        ;(getArticlesStructured as any).mockResolvedValue([])
+
+        const { loadArticle } = useArticleLoader()
+
+        await loadArticle('a1')
+        await loadArticle('a2')
+
+        expect(getArticle).toHaveBeenCalledTimes(2)
+        expect(getArticlesStructured).toHaveBeenCalledTimes(1)
+    })
+
+    it('refetches structured list after cache TTL expires', async () => {
+        vi.useFakeTimers()
+        try {
+            ;(getArticle as any).mockResolvedValue(makeArticle('a1', '2025-01-01'))
+            ;(getArticlesStructured as any).mockResolvedValue([])
+
+            const { loadArticle } = useArticleLoader()
+
+            await loadArticle('a1')
+            vi.advanceTimersByTime(STRUCTURED_CACHE_TTL_MS + 1)
+            await loadArticle('a2')
+
+            expect(getArticlesStructured).toHaveBeenCalledTimes(2)
+        } finally {
+            vi.useRealTimers()
+        }
     })
 
     it('sets error message on failure', async () => {

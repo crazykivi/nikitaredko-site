@@ -235,7 +235,10 @@ SITE_URL=https://nikitaredko.ru
 # Server & HTTP
 PORT=8080
 ALLOW_CORS=http://localhost:5173,http://localhost:3000,https://localhost,https://your-domain.com
-TRUSTED_PROXIES=127.0.0.1
+# Доверенные прокси для gin.ClientIP(). В проде за docker-bridge nginx контейнер
+# видит source IP 172.x.0.1 — без этой настройки все пользователи делят один
+# IP и один бакет rate-limit. При network_mode: host укажите 127.0.0.1.
+TRUSTED_PROXIES=172.16.0.0/12
 
 # Раздавать ли собранную статику из ./dist через Go-сервер
 SERVE_STATIC=true

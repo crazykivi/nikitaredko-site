@@ -311,10 +311,11 @@ func newNoRouteHandler(aboutHandler *handlers.AboutHandler, usesHandler *handler
 }
 
 func staticFilePath(baseDir, urlPath string) (string, bool) {
+	// filepath.Clean нейтрализует ..-сегменты, а проверка abs-префикса ниже
+	// гарантирует, что итоговый путь остаётся внутри baseDir. Отдельный
+	// отсев подстроки ".." избыточен и отбраковывает легитимные имена
+	// вроде foo..bar.js.
 	clean := filepath.Clean("/" + urlPath)
-	if strings.Contains(clean, "..") {
-		return "", false
-	}
 	absBase, err := filepath.Abs(baseDir)
 	if err != nil {
 		return "", false

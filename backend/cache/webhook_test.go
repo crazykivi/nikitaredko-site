@@ -342,6 +342,52 @@ func TestWebhookHandler_DocumentWithoutIDFallsBackToFlush(t *testing.T) {
 	}
 }
 
+// TestWebhookHandler_DuplicateEventIgnored проверяет, что повторная доставка
+// одного и того же события (тот же event.ID) внутри окна реплея не приводит
+// к повторной инвалидации кэша: вторая доставка отвечает status=duplicate,
+// а данные, засеванные между доставками, переживают её.
+func TestWebhookHandler_DuplicateEventIgnored(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	os.Setenv("OUTLINE_WEBHOOK_SECRET", "mysecret")
+	defer os.Unsetenv("OUTLINE_WEBHOOK_SECRET")
+
+	c := New()
+
+	w := httptest.NewRecorder()
+	_, r := gin.CreateTestContext(w)
+	r.POST("/webhook", c.WebhookHandler)
+
+	payload := `{"id":"evt-dup","name":"documents.update","model":"document","action":"update","data":{"id":"doc1","title":"Doc","collectionId":"c1"},"timestamp":""}`
+
+	// Первая доставка — обрабатывается штатно.
+	r.ServeHTTP(w, signedRequest(payload, "mysecret"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("first delivery: status = %d, want 200", w.Code)
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte(`"status":"ok"`)) {
+		t.Errorf("first delivery body = %s, want status=ok", w.Body.String())
+	}
+
+	// Между доставками засеваем кэш — он должен пережить реплей.
+	c.Set("article_doc1", "fresh-after-first")
+
+	// Вторая доставка того же события (подпись свежая, в пределах окна).
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, signedRequest(payload, "mysecret"))
+	if w2.Code != http.StatusOK {
+		t.Fatalf("second delivery: status = %d, want 200", w2.Code)
+	}
+	if !bytes.Contains(w2.Body.Bytes(), []byte(`"status":"duplicate"`)) {
+		t.Errorf("second delivery body = %s, want status=duplicate", w2.Body.String())
+	}
+
+	// Инвалидация от первой доставки уже прошла; реплей не должен ничего
+	// сбрасывать повторно — данные между доставками уцелели.
+	if _, found := c.Get("article_doc1"); !found {
+		t.Error("duplicate delivery must not re-invalidate cache")
+	}
+}
+
 func TestHealthCheck(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

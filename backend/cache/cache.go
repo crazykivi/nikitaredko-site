@@ -21,6 +21,8 @@ type Cache struct {
 	ttl          time.Duration
 	staleMu      sync.RWMutex
 	stale        map[string]interface{}
+	eventMu      sync.Mutex
+	seenEvents   map[string]time.Time
 	OnInvalidate func(id string)
 	OnFlush      func()
 }
@@ -44,9 +46,10 @@ func New() *Cache {
 	}
 
 	return &Cache{
-		cache: c,
-		ttl:   ttl,
-		stale: make(map[string]interface{}),
+		cache:      c,
+		ttl:        ttl,
+		stale:      make(map[string]interface{}),
+		seenEvents: make(map[string]time.Time),
 	}
 }
 

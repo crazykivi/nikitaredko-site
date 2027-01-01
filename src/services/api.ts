@@ -99,15 +99,45 @@ export interface AboutResponse {
   lastUpdated: string
 }
 
+export const API_TIMEOUT_MS = 15000
+
 async function request<T>(endpoint: string, signal?: AbortSignal): Promise<T> {
   startLoading()
+  // Ограничиваем висющие запросы: без таймаута loading-bar может висеть
+  // бесконечно при зависшем прокси/сети. Сигнал вызывающего проксируется
+  // через внутренний контроллер, чтобы отмена вызывающей стороны работала.
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, API_TIMEOUT_MS)
+
+  const forwardAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort()
+    } else {
+      signal.addEventListener('abort', forwardAbort, { once: true })
+    }
+  }
+
   try {
-    const response = await fetch(`${API_BASE}${endpoint}`, { signal })
+    const response = await fetch(`${API_BASE}${endpoint}`, { signal: controller.signal })
     if (!response.ok) {
       throw new Error(`API error: ${response.status}`)
     }
     return await response.json()
+  } catch (err) {
+    // Таймаут бросает AbortError; вызывающие стороны (например,
+    // useArticleLoader) молча глотают AbortError — даём понятную ошибку.
+    if (timedOut) {
+      throw new Error(`Request timed out after ${API_TIMEOUT_MS}ms`, { cause: err })
+    }
+    throw err
   } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', forwardAbort)
     stopLoading()
   }
 }

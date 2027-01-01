@@ -66,8 +66,48 @@ func (c *Cache) WebhookHandler(ctx *gin.Context) {
 
 	log.Printf("[Webhook] Received: %s %s (model: %s, action: %s)",
 		event.ID, event.Name, event.Model, event.Action)
+
+	// Дедупликация по event.ID: подпись ограничивает окно реплея 5 минутами,
+	// но повторная доставка одного и того же события внутри этого окна
+	// приводила к повторному FlushContent/InvalidateDocument (thrashing кэша).
+	if c.isDuplicateEvent(event.ID) {
+		log.Printf("[Webhook] Duplicate event ignored: %s", event.ID)
+		ctx.JSON(http.StatusOK, gin.H{"status": "duplicate", "event": event.ID})
+		return
+	}
+
 	c.handleEvent(event)
 	ctx.JSON(http.StatusOK, gin.H{"status": "ok", "event": event.ID})
+}
+
+// isDuplicateEvent возвращает true, если событие с данным ID уже обрабатывалось
+// в пределах окна реплея (maxSignatureAge). Записи старше окна удаляются,
+// чтобы карта не росла бесконечно. Пустой ID считается не-дубликатом.
+func (c *Cache) isDuplicateEvent(id string) bool {
+	if id == "" {
+		return false
+	}
+
+	c.eventMu.Lock()
+	defer c.eventMu.Unlock()
+
+	if c.seenEvents == nil {
+		c.seenEvents = make(map[string]time.Time)
+	}
+
+	now := time.Now()
+	cutoff := now.Add(-maxSignatureAge)
+	for seenID, seenAt := range c.seenEvents {
+		if seenAt.Before(cutoff) {
+			delete(c.seenEvents, seenID)
+		}
+	}
+
+	if seenAt, ok := c.seenEvents[id]; ok && seenAt.After(cutoff) {
+		return true
+	}
+	c.seenEvents[id] = now
+	return false
 }
 
 // Проверка подлинности запроса по штатной подписи Outline:

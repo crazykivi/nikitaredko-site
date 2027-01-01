@@ -12,6 +12,8 @@ function flattenArticles(articles: Article[]): Article[] {
   return result
 }
 
+export const STRUCTURED_CACHE_TTL_MS = 60_000
+
 export function useArticleLoader() {
   const route = useRoute()
 
@@ -21,6 +23,20 @@ export function useArticleLoader() {
   const allCollections = ref<CollectionWithArticles[]>([])
 
   let abortController: AbortController | null = null
+  // Per-instance кэш structured-списка: каждая навигация по статье не должна
+  // тянуть весь payload коллекций. Кэш живёт до размонтирования компонента
+  // и протухает через STRUCTURED_CACHE_TTL_MS.
+  let structuredCache: { data: CollectionWithArticles[]; fetchedAt: number } | null = null
+
+  const loadStructured = (signal: AbortSignal): Promise<CollectionWithArticles[]> => {
+    if (structuredCache && Date.now() - structuredCache.fetchedAt < STRUCTURED_CACHE_TTL_MS) {
+      return Promise.resolve(structuredCache.data)
+    }
+    return getArticlesStructured(signal).then((data) => {
+      structuredCache = { data, fetchedAt: Date.now() }
+      return data
+    })
+  }
 
   const currentCollectionId = computed(() => {
     return (route.query.collection as string) ?? article.value?.collectionId
@@ -66,7 +82,7 @@ export function useArticleLoader() {
     article.value = null
 
     try {
-      const [data, collections] = await Promise.all([getArticle(id, signal), getArticlesStructured(signal)])
+      const [data, collections] = await Promise.all([getArticle(id, signal), loadStructured(signal)])
       if (signal.aborted) return
       article.value = data
       allCollections.value = collections

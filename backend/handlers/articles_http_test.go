@@ -837,8 +837,11 @@ func TestGetArticle_HiddenInvalidationLifecycle(t *testing.T) {
 	})
 
 	t.Run("hidden article returns 404 even without webhook flush", func(t *testing.T) {
-		// Вернуть в публичный доступ и прогреть кэш заново.
+		// Вернуть в публичный доступ и прогреть кэш заново. Скрытая статья
+		// была помечена negative-cache; в проде повторная публикация приходит
+		// вебхуком, который сбрасывает это состояние через ForgetArticleState.
 		setArchived(nil)
+		h.ForgetArticleState("art-1")
 		if w := doGetArticle(t, h, "art-1"); w.Code != http.StatusOK {
 			t.Fatalf("republished: got %d, want 200; body=%s", w.Code, w.Body.String())
 		}
@@ -1368,6 +1371,19 @@ func TestSearchArticles(t *testing.T) {
 		}
 	})
 
+	t.Run("no matches returns empty array", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/search", h.SearchArticles)
+		}, http.MethodGet, "/api/articles/search?q=zzz-no-match", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if strings.TrimSpace(w.Body.String()) != "[]" {
+			t.Errorf("body = %q, want [] (not null)", w.Body.String())
+		}
+	})
+
 	t.Run("matches sorted title first then createdAt desc", func(t *testing.T) {
 		h := newHTTPTestHandler(t, nil, seedArticles)
 		w := performRequest(t, func(r *gin.Engine) {
@@ -1590,6 +1606,26 @@ func TestGetArticlesFeed(t *testing.T) {
 		}
 		if resp.Total != 2 || feedIDs(resp.Articles) != "4,5" {
 			t.Errorf("total=%d ids=%s, want 2 and 4,5", resp.Total, feedIDs(resp.Articles))
+		}
+	})
+
+	t.Run("collection filter with no matches returns empty array", func(t *testing.T) {
+		h := newHTTPTestHandler(t, nil, seedFeedArticles)
+		w := performRequest(t, func(r *gin.Engine) {
+			r.GET("/api/articles/feed", h.GetArticlesFeed)
+		}, http.MethodGet, "/api/articles/feed?collection=nonexistent", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", w.Code)
+		}
+		if !strings.Contains(w.Body.String(), `"articles":[]`) {
+			t.Errorf("body = %s, want articles:[] (not null)", w.Body.String())
+		}
+		var resp FeedResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if resp.Total != 0 || len(resp.Articles) != 0 {
+			t.Errorf("total=%d len=%d, want 0/0", resp.Total, len(resp.Articles))
 		}
 	})
 
