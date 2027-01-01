@@ -281,7 +281,9 @@ func ellipsizeOG(line string, width func(string) int, maxWidth int, ellipsis str
 
 func (h *ArticleHandler) GetOGImage(c *gin.Context) {
 	id := c.Param("id")
-	if !reAttachmentID.MatchString(id) {
+	// Валидируем тем же regex, что и для ID статей (reArticleID): /api/og/<id>
+	// принимает ID статьи, а не вложения, и не должен отбраковывать ID с точками.
+	if !reArticleID.MatchString(id) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid id format"})
 		return
 	}

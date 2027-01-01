@@ -315,7 +315,7 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	}
 
 	if !outlineResp.OK {
-		log.Printf("Outline API error: %s", string(respBody))
+		log.Printf("Outline API error: %s", truncateForLog(respBody, maxErrorLogBytes))
 
 		if isNotFoundBody(respBody) {
 			return nil, ErrOutlineNotFound
@@ -325,6 +325,19 @@ func (h *ArticleHandler) callOutlineAPI(ctx context.Context, endpoint string, bo
 	}
 
 	return outlineResp.Data, nil
+}
+
+// maxErrorLogBytes ограничивает размер тела ошибки Outline в логах: тело может
+// содержать чувствительные данные и лимитируется только maxOutlineResponseBytes.
+const maxErrorLogBytes = 512
+
+// truncateForLog возвращает тело ответа для лога, обрезая слишком длинные
+// тела, чтобы не писать в логи мегабайты и возможные секреты.
+func truncateForLog(body []byte, max int) string {
+	if len(body) <= max {
+		return string(body)
+	}
+	return fmt.Sprintf("%s…(truncated, %d bytes total)", body[:max], len(body))
 }
 
 // isNotFoundBody определяет, что тело ответа Outline указывает на отсутствующий
@@ -1014,6 +1027,9 @@ func (h *ArticleHandler) loadArticle(ctx context.Context, id string) (Article, e
 	if !allowed {
 		h.cache.Evict(cacheKey)
 		h.forgetVerified(id)
+		// Скрытая (draft/hidden) статья не должна порождать поток запросов к
+		// Outline на каждый URL — помечаем negative-cache, как в ветке 404 выше.
+		h.markPageNotFound(id)
 		return Article{}, ErrOutlineNotFound
 	}
 
@@ -1244,7 +1260,9 @@ func (h *ArticleHandler) SearchArticles(c *gin.Context) {
 	}
 
 	queryLower := strings.ToLower(query)
-	var results []Article
+	// make(..., 0), а не var results []Article: nil-слайс маршалится в null,
+	// а контракт эндпоинта — всегда массив (см. пустой запрос выше).
+	results := make([]Article, 0)
 
 	for _, entry := range index {
 		titleMatch := strings.Contains(entry.lowerTitle, queryLower)
@@ -1334,7 +1352,9 @@ func (h *ArticleHandler) GetArticlesFeed(c *gin.Context) {
 		return
 	}
 
-	var feedArticles []Article
+	// make(..., 0), а не nil-слайс: при нуле совпадений фильтр по коллекции
+	// должен отдавать []Article{}, а не null (nil маршалится в null).
+	feedArticles := make([]Article, 0)
 	for _, art := range allArticles {
 		if collectionID != "" && art.CollectionID != collectionID {
 			continue

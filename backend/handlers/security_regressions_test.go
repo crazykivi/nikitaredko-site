@@ -65,6 +65,39 @@ func TestGetArticle_MissingIsNegativelyCached(t *testing.T) {
 	}
 }
 
+// TestGetArticle_HiddenIsNegativelyCached: скрытая (archived/draft) статья
+// на JSON-пути должна помечаться negative-cache, как и удалённая — иначе
+// каждый запрос к её ID бьёт в Outline documents.info.
+func TestGetArticle_HiddenIsNegativelyCached(t *testing.T) {
+	pub := "2025-02-01T00:00:00Z"
+	archived := "2025-03-01T00:00:00Z"
+	mock := newOutlineMock(t, map[string]http.HandlerFunc{
+		"/api/collections.list": collectionsRoute(OutlineCollection{ID: "c1", Name: "Blog"}),
+		"/api/documents.info": infoRoute(OutlineDocument{
+			ID: "a1", Title: "Hello", Text: "Body",
+			PublishedAt: &pub, ArchivedAt: &archived, CollectionID: "c1",
+		}),
+	})
+	h := newHTTPTestHandler(t, mock)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+		t.Fatalf("first request status = %d, want 404", w.Code)
+	}
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Fatalf("documents.info calls = %d, want 1", got)
+	}
+
+	now = now.Add(30 * time.Second)
+	if w := doGetArticle(t, h, "a1"); w.Code != http.StatusNotFound {
+		t.Fatalf("cached 404 status = %d, want 404", w.Code)
+	}
+	if got := mock.count("/api/documents.info"); got != 1 {
+		t.Errorf("documents.info calls within negative-cache window = %d, want 1", got)
+	}
+}
+
 func TestResolveArticlePage_RevalidatesCachedHiddenArticle(t *testing.T) {
 	pub := "2025-02-01T00:00:00Z"
 	archived := "2025-03-01T00:00:00Z"

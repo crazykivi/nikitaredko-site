@@ -44,7 +44,7 @@ describe('api service', () => {
       const result = await getCollections()
 
       expect(result).toEqual(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/collections', { signal: undefined })
+      expect(mockFetch).toHaveBeenCalledWith('/api/collections', { signal: expect.any(AbortSignal) })
     })
 
     it('throws on HTTP error', async () => {
@@ -54,14 +54,64 @@ describe('api service', () => {
       await expect(getCollections()).rejects.toThrow('API error: 500')
     })
 
-    it('passes abort signal', async () => {
-      const ac = new AbortController()
-      mockFetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve([]) })
+    it('forwards caller abort to the fetch signal', async () => {
+      mockFetch.mockImplementation((_url, opts) => {
+        return new Promise((_resolve, reject) => {
+          if (opts.signal.aborted) {
+            reject(new Error('aborted'))
+            return
+          }
+          opts.signal.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+      })
 
       const { getCollections } = await import('../api')
-      await getCollections(ac.signal)
+      const ac = new AbortController()
+      const promise = getCollections(ac.signal)
+      ac.abort()
 
-      expect(mockFetch).toHaveBeenCalledWith('/api/collections', { signal: ac.signal })
+      await expect(promise).rejects.toThrow('aborted')
+    })
+
+    it('rejects immediately when caller signal is already aborted', async () => {
+      mockFetch.mockImplementation((_url, opts) => {
+        return new Promise((_resolve, reject) => {
+          if (opts.signal.aborted) {
+            reject(new Error('aborted'))
+            return
+          }
+          opts.signal.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+      })
+
+      const { getCollections } = await import('../api')
+      const ac = new AbortController()
+      ac.abort()
+
+      await expect(getCollections(ac.signal)).rejects.toThrow('aborted')
+    })
+
+    it('times out with a descriptive error', async () => {
+      vi.useFakeTimers()
+      try {
+        mockFetch.mockImplementation((_url, opts) => {
+          return new Promise((_resolve, reject) => {
+            if (opts.signal.aborted) {
+              reject(new Error('aborted'))
+              return
+            }
+            opts.signal.addEventListener('abort', () => reject(new Error('aborted')))
+          })
+        })
+
+        const { getCollections, API_TIMEOUT_MS } = await import('../api')
+        const promise = getCollections()
+        vi.advanceTimersByTime(API_TIMEOUT_MS + 1)
+
+        await expect(promise).rejects.toThrow(/timed out/i)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('propagates network errors', async () => {
@@ -89,7 +139,7 @@ describe('api service', () => {
 
       const { getArticlesStructured } = await import('../api')
       expect(await getArticlesStructured()).toEqual(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/articles/structured', { signal: undefined })
+      expect(mockFetch).toHaveBeenCalledWith('/api/articles/structured', { signal: expect.any(AbortSignal) })
     })
   })
 
@@ -100,7 +150,7 @@ describe('api service', () => {
 
       const { getArticle } = await import('../api')
       expect(await getArticle('abc')).toEqual(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/articles/abc', { signal: undefined })
+      expect(mockFetch).toHaveBeenCalledWith('/api/articles/abc', { signal: expect.any(AbortSignal) })
     })
 
     it('throws 404 for missing article', async () => {
@@ -134,7 +184,7 @@ describe('api service', () => {
       expect(result).toEqual(data)
       expect(mockFetch).toHaveBeenCalledWith(
         '/api/articles/search?q=hello%20world',
-        { signal: undefined },
+        { signal: expect.any(AbortSignal) },
       )
     })
   })
@@ -147,7 +197,7 @@ describe('api service', () => {
       const { getArticlesFeed } = await import('../api')
       await getArticlesFeed(1, 10)
 
-      expect(mockFetch).toHaveBeenCalledWith('/api/articles/feed?page=1&limit=10', { signal: undefined })
+      expect(mockFetch).toHaveBeenCalledWith('/api/articles/feed?page=1&limit=10', { signal: expect.any(AbortSignal) })
     })
 
     it('appends collection param when provided', async () => {
@@ -159,7 +209,7 @@ describe('api service', () => {
 
       expect(mockFetch).toHaveBeenCalledWith(
         '/api/articles/feed?page=2&limit=5&collection=coll-42',
-        { signal: undefined },
+        { signal: expect.any(AbortSignal) },
       )
     })
   })
@@ -171,7 +221,7 @@ describe('api service', () => {
 
       const { getUses } = await import('../api')
       expect(await getUses()).toEqual(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/uses', { signal: undefined })
+      expect(mockFetch).toHaveBeenCalledWith('/api/uses', { signal: expect.any(AbortSignal) })
     })
   })
 
@@ -182,7 +232,7 @@ describe('api service', () => {
 
       const { getAbout } = await import('../api')
       expect(await getAbout()).toEqual(data)
-      expect(mockFetch).toHaveBeenCalledWith('/api/about', { signal: undefined })
+      expect(mockFetch).toHaveBeenCalledWith('/api/about', { signal: expect.any(AbortSignal) })
     })
   })
 

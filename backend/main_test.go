@@ -29,10 +29,17 @@ func TestStaticFilePathAllowsNormalFiles(t *testing.T) {
 	}
 }
 
-func TestStaticFilePathRejectsDotDotNames(t *testing.T) {
+// TestStaticFilePathAllowsDotDotInNames: имя файла с ".." внутри (не сегмент)
+// — легитимный путь; отсев подстроки ".." отбраковывал бы его ложно.
+func TestStaticFilePathAllowsDotDotInNames(t *testing.T) {
 	base := t.TempDir()
-	if _, ok := staticFilePath(base, "/foo..bar"); ok {
-		t.Error("expected rejection for name containing '..'")
+	got, ok := staticFilePath(base, "/foo..bar")
+	if !ok {
+		t.Fatal("expected ok for legitimate name containing '..'")
+	}
+	absBase, _ := filepath.Abs(base)
+	if want := filepath.Join(absBase, "foo..bar"); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

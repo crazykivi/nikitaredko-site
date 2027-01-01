@@ -33,12 +33,24 @@ func NewIPRateLimiter(ratePerMinute int, burst int) *IPRateLimiter {
 	return rl
 }
 
+// maxTrackedIPs — жёсткий потолок размера карты лимитеров. При IPv6-ротации
+// (много адресов из одной /64) карта иначе растёт неограниченно между чистками.
+const maxTrackedIPs = 10000
+
 func (rl *IPRateLimiter) getLimiter(ip string) *rate.Limiter {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
 
 	v, exists := rl.limiters[ip]
 	if !exists {
+		// Перед добавлением нового IP освобождаем место: сначала stale-чистка,
+		// а если и она не помогла — вытесняем самый старый запись (жёсткий cap).
+		if len(rl.limiters) >= maxTrackedIPs {
+			rl.evictStaleLocked()
+			if len(rl.limiters) >= maxTrackedIPs {
+				rl.evictOldestLocked()
+			}
+		}
 		limiter := rate.NewLimiter(rl.rate, rl.burst)
 		rl.limiters[ip] = &ipLimiter{limiter: limiter, lastSeen: time.Now()}
 		return limiter
@@ -59,11 +71,36 @@ func (rl *IPRateLimiter) cleanup() {
 func (rl *IPRateLimiter) cleanupOnce() {
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+	rl.evictStaleLocked()
+}
+
+// evictStaleLocked удаляет записи, не обновлявшиеся дольше 10 минут.
+// Вызывается под захваченным rl.mu.
+func (rl *IPRateLimiter) evictStaleLocked() {
 	cutoff := time.Now().Add(-10 * time.Minute)
 	for ip, v := range rl.limiters {
 		if v.lastSeen.Before(cutoff) {
 			delete(rl.limiters, ip)
 		}
+	}
+}
+
+// evictOldestLocked удаляет запись с самым старым lastSeen — жёсткий cap на
+// размер карты, когда stale-чистка не освободила достаточно места.
+// Вызывается под захваченным rl.mu.
+func (rl *IPRateLimiter) evictOldestLocked() {
+	var oldestIP string
+	var oldest time.Time
+	found := false
+	for ip, v := range rl.limiters {
+		if !found || v.lastSeen.Before(oldest) {
+			oldestIP = ip
+			oldest = v.lastSeen
+			found = true
+		}
+	}
+	if found {
+		delete(rl.limiters, oldestIP)
 	}
 }
 
